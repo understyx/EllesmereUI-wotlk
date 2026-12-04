@@ -889,7 +889,28 @@ end
 -- ---------------------------------------------------------------------------
 --  Re-arm for the current class + spec + profile. Called after every rebuild.
 -- ---------------------------------------------------------------------------
+-- Per-spell "Buff Duration" (trackBuffDuration) for cooldown-tracked spells:
+-- hand the set of opted-in spell IDs to the 3.3.5 viewer shim, which then also
+-- watches the spell's own buff on the player. Re-synced on every full rebuild
+-- (spec / profile switches) and when the option is toggled.
+function ns.SyncCooldownAuraTracking()
+    if not ns.SetCooldownAuraTracking then return end
+    local set
+    local store = ns.GetSpellSettingsStore and ns.GetSpellSettingsStore("cooldowns")
+    if store then
+        for sid, entry in pairs(store) do
+            if type(sid) == "number" and type(entry) == "table"
+               and rawget(entry, "trackBuffDuration") == true then
+                set = set or {}
+                set[sid] = true
+            end
+        end
+    end
+    ns.SetCooldownAuraTracking(set)
+end
+
 function ns.FakeActive_Rearm()
+    ns.SyncCooldownAuraTracking()
     RestoreAllCdState()  -- un-hide / un-glow icons from the outgoing rule set
     CloseAll()
     wipe(_rules); wipe(_auraRules); wipe(_customRules); wipe(_castMap); wipe(_cdStateRules)

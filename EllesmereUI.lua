@@ -3771,9 +3771,55 @@ function EllesmereUI.GetFontsDB()
     return f
 end
 
--- Resolve a font name to a full file path for a given addon
--- addonDir: the addon's Interface\AddOns\<name> path (used to build EllesmereUI/media/fonts/ path)
-local function ResolveFontName(fontName)
+-- Font path validation. A name can resolve to a path that the client cannot
+-- load (a SharedMedia addon was removed but the profile still names its font,
+-- a typo'd LSM path, a deleted media file). SetFont with such a path fails and
+-- the text renders invisible, so every resolved path is probed once on a hidden
+-- FontString and swapped for a working default when it does not load.
+-- Results are cached per path: whether a file exists does not change mid-session.
+-- Captured at load, before ApplyGlobalFontToGameText can overwrite the global.
+EllesmereUI._FONT_LAST_RESORT = _G.STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+EllesmereUI._fontPathOK = {}
+
+function EllesmereUI._FontPathLoads(path)
+    if type(path) ~= "string" or path == "" then return false end
+    local ok = EllesmereUI._fontPathOK[path]
+    if ok ~= nil then return ok end
+    local probe = EllesmereUI._fontProbe
+    if not probe then
+        local f = CreateFrame("Frame")
+        f:Hide()
+        probe = f:CreateFontString(nil, "BACKGROUND")
+        EllesmereUI._fontProbe = probe
+    end
+    local base = EllesmereUI._FONT_LAST_RESORT
+    if path == base then
+        ok = true
+    else
+        -- Reset to a known face first so a failed SetFont (which leaves the
+        -- previous face in place) is detectable via GetFont even on clients
+        -- whose SetFont does not return a success value.
+        probe:SetFont(base, 12, "")
+        local set = probe:SetFont(path, 12, "")
+        ok = (set and true) or (probe:GetFont() == path) or false
+    end
+    EllesmereUI._fontPathOK[path] = ok
+    return ok
+end
+
+-- Returns path if it loads, else the first working default:
+-- locale system font (glyph-restricted locales), Expressway, then the client font.
+function EllesmereUI._ValidFontPath(path)
+    local loads = EllesmereUI._FontPathLoads
+    if loads(path) then return path end
+    if LOCALE_FONT_FALLBACK and loads(LOCALE_FONT_FALLBACK) then return LOCALE_FONT_FALLBACK end
+    local expressway = MEDIA_PATH .. "fonts\\Expressway.TTF"
+    if loads(expressway) then return expressway end
+    return EllesmereUI._FONT_LAST_RESORT
+end
+
+-- Resolve a font name to a full file path (unvalidated; see ResolveFontName).
+EllesmereUI._ResolveFontPathRaw = function(fontName)
     -- Explicit Expressway override: bypasses the glyph-restriction mapping
     -- below (see EXPRESSWAY_FORCED_KEY). Resolves the same everywhere.
     if fontName == EllesmereUI.EXPRESSWAY_FORCED_KEY then
@@ -3826,6 +3872,12 @@ local function ResolveFontName(fontName)
     end
     -- Fallback to Expressway
     return MEDIA_PATH .. "fonts\\Expressway.TTF"
+end
+
+-- Resolve a font name to a full file path that is guaranteed to load,
+-- falling back to a default font when the chosen one cannot be found.
+local function ResolveFontName(fontName)
+    return EllesmereUI._ValidFontPath(EllesmereUI._ResolveFontPathRaw(fontName))
 end
 EllesmereUI.ResolveFontName = ResolveFontName
 
@@ -11213,11 +11265,9 @@ end
 -- the user closes it (with no reload needed).
 C_Timer.After(2, function()
     if EllesmereUIDB and EllesmereUIDB.firstInstallPopupShown then
-        -- Defer while any intro popup is still pending/open; each runs the
-        -- conflict check itself when dismissed (RaidFrames / PatchNotes /
-        -- WindowSkins / SpecOverrides popup files).
-        if EllesmereUI._raidFramesIntroPending or EllesmereUI._patchNotesIntroPending
-           or EllesmereUI._windowSkinsIntroPending or EllesmereUI._specOvIntroPending then return end
+        -- Defer while the Spec Overrides intro popup is pending/open; it runs
+        -- the conflict check itself when dismissed.
+        if EllesmereUI._specOvIntroPending then return end
         if EllesmereUI._RunConflictCheck then EllesmereUI._RunConflictCheck() end
     end
 end)

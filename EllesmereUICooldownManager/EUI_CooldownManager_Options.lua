@@ -8166,6 +8166,19 @@ initFrame:SetScript("OnEvent", function(self)
     -- Resolve the aura identity represented by a multi-aura preview row for
     -- the per-icon label editor. This runs only when that menu opens. Runtime
     -- icons read the matched aura identity directly from cooldownInfo.
+    -- 3.3.5: the viewer shim folds every rank of a spell into auraSpellIDs.
+    -- Ranks share one name and are one aura, not a multi-aura group, so they
+    -- must keep their per-spell settings menu.
+    local function HasDistinctAuras(auraIDs)
+        if not auraIDs or #auraIDs < 2 then return false end
+        local firstName = GetSpellInfo(auraIDs[1])
+        if not firstName then return true end
+        for ai = 2, #auraIDs do
+            if GetSpellInfo(auraIDs[ai]) ~= firstName then return true end
+        end
+        return false
+    end
+
     ns.ResolveCDMPreviewProcAura = function(anchorFrame, barKey, previewSpellID, isBuffBar)
         if anchorFrame and anchorFrame._previewTrinketProcs then
             local data = EUI_CDM_AuraTrackerTrinketData
@@ -8205,10 +8218,19 @@ initFrame:SetScript("OnEvent", function(self)
         local getInfo = C_CooldownViewer
             and C_CooldownViewer.GetCooldownViewerCooldownInfo
         local info = cdID and getInfo and getInfo(cdID)
+        if isMultiAuraGroup and not HasDistinctAuras(info and info.auraSpellIDs) then
+            -- Rank-only "group": a plain spell, not a multi-aura row.
+            isMultiAuraGroup = false
+            if not (anchorFrame and anchorFrame._previewCdID) and not isBuffBar then
+                -- The lookup matched the spell's buff definition; a cd/utility
+                -- slot keys its settings by the cast spell, not that buff.
+                cdID, info = nil, nil
+            end
+        end
         local canEditProcLabel = false
         if info then
             local auraIDs = info.auraSpellIDs
-            if auraIDs and #auraIDs > 1 then
+            if HasDistinctAuras(auraIDs) then
                 isMultiAuraGroup = true
                 canEditProcLabel = true
             end
@@ -11061,6 +11083,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 or valChanged(ss.cooldownFontSize, (b and b.cooldownFontSize) or 12)
                                 or colChanged(ss.cooldownTextR, ss.cooldownTextG, ss.cooldownTextB,
                                     (b and b.cooldownTextR) or 1, (b and b.cooldownTextG) or 1, (b and b.cooldownTextB) or 1)
+                                or (ss.activeTextR ~= nil)
                                 or valChanged(ss.cooldownTextPosition, (b and b.cooldownTextPosition) or "center")
                                 or valChanged(ss.cooldownTextX, (b and b.cooldownTextX) or 0)
                                 or valChanged(ss.cooldownTextY, (b and b.cooldownTextY) or 0)
@@ -11082,6 +11105,13 @@ initFrame:SetScript("OnEvent", function(self)
                                     { type="colorpicker", label="Color",
                                       get=function() return ss.cooldownTextR or (cdmBd and cdmBd.cooldownTextR) or 1, ss.cooldownTextG or (cdmBd and cdmBd.cooldownTextG) or 1, ss.cooldownTextB or (cdmBd and cdmBd.cooldownTextB) or 1 end,
                                       set=function(r, g, b) EnsureSS(); ss.cooldownTextR = r; ss.cooldownTextG = g; ss.cooldownTextB = b; if ns.RefreshCDMIconAppearance then ns.RefreshCDMIconAppearance(barKey) end if row._updateLabel then row._updateLabel() end end },
+                                    -- Text color while the spell's own buff is on you
+                                    -- (per-spell "Buff Duration"); the Color above is
+                                    -- the cooling-down color.
+                                    { type="colorpicker", label="Color (Buff On You)",
+                                      disabled=function() return not ss.trackBuffDuration end,
+                                      get=function() return ss.activeTextR or ns.CDM_ACTIVE_TEXT_R, ss.activeTextG or ns.CDM_ACTIVE_TEXT_G, ss.activeTextB or ns.CDM_ACTIVE_TEXT_B end,
+                                      set=function(r, g, b) EnsureSS(); ss.activeTextR = r; ss.activeTextG = g; ss.activeTextB = b; if ns.RefreshCDMIconAppearance then ns.RefreshCDMIconAppearance(barKey) end if row._updateLabel then row._updateLabel() end end },
                                     { type="dropdown", label="Position",
                                       values=durationPositionValues, order=durationPositionOrder,
                                       get=function() return ss.cooldownTextPosition or (cdmBd and cdmBd.cooldownTextPosition) or "center" end,
@@ -12084,6 +12114,27 @@ initFrame:SetScript("OnEvent", function(self)
                         nonActiveRow:SetScript("OnLeave", function()
                             if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
                         end)
+                    end
+
+                    -- 3c. Buff Duration: a cooldown-tracked spell that also
+                    -- applies a buff (Hand of Freedom, Divine Protection, ...)
+                    -- shows that buff's remaining time while it is on you, then
+                    -- falls back to the cooldown. Pair with Hidden (CD Ready)
+                    -- for an icon that only appears once used.
+                    if not isCustomInjected and not isHostedAura and not isBuffBar
+                       and type(spellID) == "number" and spellID > 0 then
+                        local BUFFDUR_ITEMS = {
+                            { val = nil,  label = "None" },
+                            { val = true, label = "Show Buff Duration (On You)" },
+                        }
+                        MakeSubnavRow("Buff Duration", BUFFDUR_ITEMS,
+                            function() return ss.trackBuffDuration and true or nil end,
+                            function(v)
+                                EnsureSS(); SetOwn("trackBuffDuration", v or nil)
+                                if ns.SyncCooldownAuraTracking then ns.SyncCooldownAuraTracking() end
+                            end,
+                            function() return not ss.trackBuffDuration end,
+                            nil)
                     end
 
                     -- 4. Cooldown State Effect (default = nil / none)

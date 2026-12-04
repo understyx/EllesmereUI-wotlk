@@ -84,6 +84,7 @@ local SPEC_ICONS = {
     -- Druid
     [102] = [[Interface\Icons\Spell_Nature_StarFall]],            -- Balance
     [103] = [[Interface\Icons\Ability_Racial_BearForm]],          -- Feral
+    [104] = [[Interface\Icons\Ability_Racial_BearForm]],          -- Skada's own ID for Feral tanks
     [105] = [[Interface\Icons\Spell_Nature_HealingTouch]],        -- Restoration
 }
 
@@ -103,22 +104,139 @@ local function GetSkada()
 end
 
 -- ---------------------------------------------------------------------------
+--  Spell Key Parsing (Skada keys spells as "id.school[.suffix]")
+-- ---------------------------------------------------------------------------
+local function SplitSpellKey(spellKey)
+    local Skada = GetSkada()
+    if Skada and Skada.Private and Skada.Private.SpellSplit then
+        return Skada.Private.SpellSplit(spellKey)
+    elseif type(spellKey) == "string" and string.find(spellKey, "%.") then
+        local id, sch, sfx = strsplit(".", spellKey, 3)
+        return tonumber(id), tonumber(sch), sfx
+    elseif type(spellKey) == "number" then
+        return spellKey
+    elseif type(spellKey) == "string" then
+        return tonumber(spellKey)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+--  Player Identity: class and spec come from us, Skada only supplies numbers.
+--
+--  Class: GetPlayerInfoByGUID, which answers for any player the client has seen.
+--  Spec, best first:
+--    1. Signature spells in this set: what they actually played in that fight,
+--       needs no inspect, and stays right after a dual-spec swap.
+--    2. Talents (local player, LibGroupTalents for the group).
+--    3. Last talents seen this session, for players who have left the group.
+--    4. The spec Skada stored on the actor, for sets restored after a reload.
+-- ---------------------------------------------------------------------------
+-- Deep talents only, and only ones that show up in the combat log. Hunters have
+-- no such spell for Beast Mastery, nor Warlocks for Demonology: those two rely on
+-- talents.
+local SPEC_SIGNATURE_SPELLS = {
+    WARRIOR     = { [12294] = 71, [46924] = 71, [23881] = 72, [47498] = 73, [46968] = 73 },
+    PALADIN     = { [20473] = 65, [53563] = 65, [31935] = 66, [35395] = 70, [53385] = 70 },
+    HUNTER      = { [53209] = 254, [53301] = 255 },
+    ROGUE       = { [1329] = 259, [51690] = 260, [16511] = 261 },
+    PRIEST      = { [47540] = 256, [34861] = 257, [34914] = 258 },
+    DEATHKNIGHT = { [45902] = 250, [49143] = 251, [49184] = 251, [55090] = 252 },
+    SHAMAN      = { [51490] = 262, [17364] = 263, [61295] = 264, [974] = 264 },
+    MAGE        = { [44425] = 62, [44457] = 63, [44572] = 64 },
+    WARLOCK     = { [48181] = 265, [30108] = 265, [50769] = 267 },
+    DRUID       = { [48505] = 102, [50516] = 102, [33876] = 103, [33878] = 103,
+                    [48438] = 105, [18562] = 105 },
+}
+
+local SPELL_SCAN_INTERVAL = 5
+local _signatureByName = {}                             -- classFile -> { spell name -> specID }
+local _spellScans = setmetatable({}, { __mode = "k" })  -- actor -> { at, specID }
+local _classByGUID = {}
+local _specByGUID = {}
+
+local function GetSignatureNames(classFilename)
+    local names = _signatureByName[classFilename]
+    if names then return names end
+    local spells = SPEC_SIGNATURE_SPELLS[classFilename]
+    if not spells then return nil end
+    names = {}
+    for spellID, specID in pairs(spells) do
+        local name = GetSpellInfo(spellID)
+        if name then names[name] = specID end
+    end
+    _signatureByName[classFilename] = names
+    return names
+end
+
+-- Largest amount wins, so a mid-set respec resolves to the spec played most.
+local function ScanSignatureSpells(spells, names, best)
+    if not spells then return end
+    for spellKey, spell in pairs(spells) do
+        local spellID, _, suffix = SplitSpellKey(spellKey)
+        -- A suffix marks pet damage ("Frostbolt (Mirror Image)")
+        local name = spellID and not suffix and GetSpellInfo(math.abs(spellID))
+        local specID = name and names[name]
+        local amount = type(spell) == "table" and spell.amount or 0
+        if specID and amount > best.amount then
+            best.specID, best.amount = specID, amount
+        end
+    end
+end
+
+local function SpecFromActorSpells(actor, classFilename)
+    local names = GetSignatureNames(classFilename)
+    if not names then return nil end
+    local scan = _spellScans[actor]
+    local now = GetTime()
+    if scan and now - scan.at < SPELL_SCAN_INTERVAL then return scan.specID end
+    local best = { amount = 0 }
+    ScanSignatureSpells(actor.damagespells, names, best)
+    ScanSignatureSpells(actor.healspells, names, best)
+    if not scan then
+        scan = {}
+        _spellScans[actor] = scan
+    end
+    scan.at, scan.specID = now, best.specID
+    return best.specID
+end
+
+local function ResolveActorSpec(actor, classFilename)
+    local specID = SpecFromActorSpells(actor, classFilename)
+    if specID then return specID end
+
+    local guid = actor.id
+    local detector = EUI and EUI.RoleDetector
+    specID = detector and detector:GetSpecIDByGUID(guid, classFilename)
+    if specID then
+        _specByGUID[guid] = specID
+        return specID
+    end
+    return (guid and _specByGUID[guid]) or actor.spec
+end
+
+local function ResolveActorSpecIcon(actor, classFilename)
+    return ResolveSpecIcon(ResolveActorSpec(actor, classFilename), classFilename)
+end
+
+local function ClassFromGUID(guid)
+    if type(guid) ~= "string" or string.sub(guid, 1, 2) ~= "0x" then return nil end
+    local class = _classByGUID[guid]
+    if class then return class end
+    if not GetPlayerInfoByGUID then return nil end
+    local _, playerClass = GetPlayerInfoByGUID(guid)
+    if playerClass and playerClass ~= "" then
+        _classByGUID[guid] = playerClass
+        return playerClass
+    end
+    return nil
+end
+
+-- ---------------------------------------------------------------------------
 --  Spell Data Resolution Helper (handles negative IDs for DoT/HoT, pets, suffixes)
 -- ---------------------------------------------------------------------------
 local function ResolveSpellData(spellKey, isHot)
     local Skada = GetSkada()
-    local spellid, school, suffix
-
-    if Skada and Skada.Private and Skada.Private.SpellSplit then
-        spellid, school, suffix = Skada.Private.SpellSplit(spellKey)
-    elseif type(spellKey) == "string" and string.find(spellKey, "%.") then
-        local id, sch, sfx = strsplit(".", spellKey, 3)
-        spellid, school, suffix = tonumber(id), tonumber(sch), sfx
-    elseif type(spellKey) == "number" then
-        spellid = spellKey
-    elseif type(spellKey) == "string" then
-        spellid = tonumber(spellKey)
-    end
+    local spellid, school, suffix = SplitSpellKey(spellKey)
 
     local rawID = spellid or 0
     local cleanID = math.abs(rawID)
@@ -261,6 +379,8 @@ local function GetSetDuration(set)
 end
 
 local function ResolveClassFilename(actor, actorName)
+    local guidClass = ClassFromGUID(actor.id)
+    if guidClass then return guidClass end
     local c = actor.class
     if c and c ~= "" and c ~= "UNKNOWN" and c ~= "PLAYER" then
         return c
@@ -481,7 +601,7 @@ local function BuildCombatSources(set, dmType)
                         name            = resolvedName,
                         sourceGUID      = actor.id,
                         classFilename   = cFilename,
-                        specIconID      = ResolveSpecIcon(actor.spec, cFilename),
+                        specIconID      = ResolveActorSpecIcon(actor, cFilename),
                         totalAmount     = amount,
                         amountPerSecond = dps,
                         isLocalPlayer   = isLocal,
@@ -521,7 +641,7 @@ local function BuildCombatSources(set, dmType)
                         name            = resolvedName,
                         sourceGUID      = actor.id,
                         classFilename   = cFilename,
-                        specIconID      = ResolveSpecIcon(actor.spec, cFilename),
+                        specIconID      = ResolveActorSpecIcon(actor, cFilename),
                         totalAmount     = amount,
                         amountPerSecond = hps,
                         isLocalPlayer   = isLocal,
@@ -561,7 +681,7 @@ local function BuildCombatSources(set, dmType)
                         name            = resolvedName,
                         sourceGUID      = actor.id,
                         classFilename   = cFilename,
-                        specIconID      = ResolveSpecIcon(actor.spec, cFilename),
+                        specIconID      = ResolveActorSpecIcon(actor, cFilename),
                         totalAmount     = amount,
                         amountPerSecond = dtps,
                         isLocalPlayer   = isLocal,
@@ -626,7 +746,7 @@ local function BuildCombatSources(set, dmType)
                         name            = resolvedName,
                         sourceGUID      = actor.id,
                         classFilename   = cFilename,
-                        specIconID      = ResolveSpecIcon(actor.spec, cFilename),
+                        specIconID      = ResolveActorSpecIcon(actor, cFilename),
                         totalAmount     = count,
                         amountPerSecond = count / setTime,
                         isLocalPlayer   = isLocal,
@@ -650,7 +770,7 @@ local function BuildCombatSources(set, dmType)
                         name            = resolvedName,
                         sourceGUID      = actor.id,
                         classFilename   = cFilename,
-                        specIconID      = ResolveSpecIcon(actor.spec, cFilename),
+                        specIconID      = ResolveActorSpecIcon(actor, cFilename),
                         totalAmount     = count,
                         amountPerSecond = count / setTime,
                         isLocalPlayer   = isLocal,
@@ -685,7 +805,7 @@ local function BuildCombatSources(set, dmType)
                             name             = resolvedName,
                             sourceGUID       = actor.id,
                             classFilename    = cFilename,
-                            specIconID       = ResolveSpecIcon(actor.spec, cFilename),
+                            specIconID       = ResolveActorSpecIcon(actor, cFilename),
                             deathTimeSeconds = deathOffset,
                             deathRecapID     = recapID,
                             totalAmount      = 1,
@@ -698,7 +818,7 @@ local function BuildCombatSources(set, dmType)
                         name             = resolvedName,
                         sourceGUID       = actor.id,
                         classFilename    = cFilename,
-                        specIconID       = ResolveSpecIcon(actor.spec, cFilename),
+                        specIconID       = ResolveActorSpecIcon(actor, cFilename),
                         deathTimeSeconds = 0,
                         deathRecapID     = 0,
                         totalAmount      = actor.death,
@@ -727,7 +847,7 @@ local function BuildCombatSources(set, dmType)
                         name            = resolvedName,
                         sourceGUID      = actor.id,
                         classFilename   = cFilename,
-                        specIconID      = ResolveSpecIcon(actor.spec, cFilename),
+                        specIconID      = ResolveActorSpecIcon(actor, cFilename),
                         totalAmount     = count,
                         amountPerSecond = count / setTime,
                         isLocalPlayer   = isLocal,
@@ -762,8 +882,11 @@ local function BuildCombatSources(set, dmType)
                             if uClass then cFilename = uClass end
                         end
 
-                        local specId = d.spec or (actor and actor.spec)
-                        local specIcon = d.icon or ResolveSpecIcon(specId, cFilename)
+                        local specIcon = d.icon
+                        if not specIcon then
+                            if actor then specIcon = ResolveActorSpecIcon(actor, cFilename)
+                            else specIcon = ResolveSpecIcon(d.spec, cFilename) end
+                        end
                         local isLocal = (d.id == playerGUID) or (resolvedName == playerName) or (Skada and Skada.userGUID and d.id == Skada.userGUID)
                         local val = type(d.value) == "number" and d.value or 0
                         local aps = setTime > 0 and (val / setTime) or 0
@@ -926,8 +1049,11 @@ local function BuildSourceBreakdown(set, dmType, guid, creatureID)
             for pName, srcInfo in pairs(sources) do
                 local amt = (isAbsDamage and srcInfo.total) or srcInfo.amount or 0
                 if amt > 0 then
-                    local pClass = srcInfo.class
-                    local pSpec = srcInfo.spec
+                    local pActor = set.actors and set.actors[pName]
+                    local pClass = (pActor and ResolveClassFilename(pActor, pName)) or srcInfo.class
+                    local pIcon
+                    if pActor then pIcon = ResolveActorSpecIcon(pActor, pClass)
+                    else pIcon = ResolveSpecIcon(srcInfo.spec, pClass) end
                     combatSpells[#combatSpells + 1] = {
                         spellID            = 135274, -- Default melee/attack icon
                         name               = pName,
@@ -936,7 +1062,7 @@ local function BuildSourceBreakdown(set, dmType, guid, creatureID)
                         combatSpellDetails = {
                             unitName          = pName,
                             unitClassFilename = pClass,
-                            specIconID        = ResolveSpecIcon(pSpec, pClass),
+                            specIconID        = pIcon,
                         },
                     }
                 end

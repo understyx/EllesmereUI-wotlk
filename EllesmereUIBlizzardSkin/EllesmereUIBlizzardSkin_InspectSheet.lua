@@ -538,6 +538,24 @@ local function ApplyTabVisibility(showLabels)
     end
 end
 
+-- Same level line as the character sheet, keeping the race until the spec is
+-- known. Blizzard rewrites the line on every page change and unit update, which
+-- runs this again through the hook.
+local function RefreshInspectSpecLine()
+    local levelText = _G.InspectLevelText
+    local unit = InspectFrame and InspectFrame.unit
+    if not levelText or not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then return end
+    if EllesmereUIDB and (EllesmereUIDB.themedInspectSheet == false or EllesmereUI.BlizzWindowSkinsKilled()) then
+        return
+    end
+    local level = UnitLevel(unit)
+    local className, classToken = UnitClass(unit)
+    if not level or not className then return end
+    local prefix = EllesmereUI.Spec:GetPlayerSpecName(UnitGUID(unit), classToken) or UnitRace(unit)
+    local label = prefix and (prefix .. " " .. className) or className
+    levelText:SetText(EllesmereUI.FormatSheetLevelText(level, classToken, label))
+end
+
 -- Calculate average item level from inspected player
 local function CalculateAverageItemLevel()
     if not InspectFrame or not InspectFrame.unit then
@@ -1787,8 +1805,17 @@ local function SkinInspectSheet()
         end
         if levelText then
             levelText:ClearAllPoints()
-            levelText:SetPoint("TOP", nameText or frame, nameText and "BOTTOM" or "TOP", 0, nameText and -4 or -28)
+            levelText:SetPoint("TOP", nameText or frame, nameText and "BOTTOM" or "TOP", 0, nameText and -5 or -28)
             levelText:SetJustifyH("CENTER")
+            -- Blizzard's XML gives the two sheets different fonts here.
+            local charLevel = _G.CharacterLevelText
+            local font, size, flags
+            if charLevel then font, size, flags = charLevel:GetFont() end
+            if font then
+                levelText:SetFont(font, size, flags)
+                levelText:SetShadowOffset(charLevel:GetShadowOffset())
+                levelText:SetShadowColor(charLevel:GetShadowColor())
+            end
         end
     end
 
@@ -2037,6 +2064,12 @@ if EllesmereUI then
 
         InspectFrame:HookScript("OnShow", EnsureInspectNineSliceHidden)
 
+        -- RefreshInspectSpecLine writes with SetText, so this cannot recurse.
+        if _G.InspectLevelText then
+            hooksecurefunc(_G.InspectLevelText, "SetFormattedText", RefreshInspectSpecLine)
+            RefreshInspectSpecLine()
+        end
+
         -- Some 3.3.5 clients show InspectFrame as part of loading
         -- Blizzard_InspectUI, before ADDON_LOADED listeners get their turn.
         -- Apply immediately as well as through the OnShow hook so the first
@@ -2148,11 +2181,17 @@ if EllesmereUI then
             local unit = GetInspectGlyphUnit()
             if unit and (not guid or UnitGUID(unit) == guid) then
                 RefreshInspectGlyphs(true)
+                RefreshInspectSpecLine()
             end
         end
         LGT.RegisterCallback(glyphCallbacks, "LibGroupTalents_GlyphUpdate", "GlyphUpdate")
         LGT.RegisterCallback(glyphCallbacks, "LibGroupTalents_Update", "TalentUpdate")
     end
+
+    EllesmereUI.Spec:OnInspect(function(guid)
+        local unit = InspectFrame and InspectFrame:IsShown() and InspectFrame.unit
+        if unit and UnitGUID(unit) == guid then RefreshInspectSpecLine() end
+    end)
 
     local glyphRefreshEvents = EllesmereUI.SafeCreateFrame("Frame")
     glyphRefreshEvents:RegisterEvent("PLAYER_TARGET_CHANGED")

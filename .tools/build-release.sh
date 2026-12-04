@@ -22,7 +22,7 @@ trap 'rm -rf "$STAGE"' EXIT
 EXCLUDES=(
     .github .gitignore .gitattributes .pkgmeta .tools tools docs
     install.sh install.bat AGENTS.md CLAUDE.md README.md todo.md
-    PERF_NOTES.md CONTRIBUTING_TRANSLATIONS.md Locales/_keys.txt
+    PERF_NOTES.md DEAD_CODE_NOTES.md CONTRIBUTING_TRANSLATIONS.md Locales/_keys.txt
 )
 
 mkdir -p "$STAGE/EllesmereUI"

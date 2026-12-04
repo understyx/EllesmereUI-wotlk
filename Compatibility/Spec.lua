@@ -343,6 +343,12 @@ function Spec:GetSpecListForClass(classToken)
     return result
 end
 
+-- Spec ID of a class's talent tree, by tree position.
+function Spec:GetIDForClassTree(classToken, treeIndex)
+    local template = CLASS_SPECS[classToken] and CLASS_SPECS[classToken][treeIndex]
+    return template and template.id
+end
+
 -- Every layout for a class, in tree order (see GetLayoutList).
 function Spec:GetLayoutListForClass(classToken)
     local result = {}
@@ -357,6 +363,92 @@ function Spec:GetLayoutListForClass(classToken)
         end
     end
     return result
+end
+
+-------------------------------------------------------------------------------
+-- Other players' specs. INSPECT_TALENT_READY does not say who it is for, so the
+-- talents are attributed to the last NotifyInspect once every outstanding
+-- request has answered. Requests the server never answers (out of range) must
+-- not block later ones, so the count starts over after INSPECT_TIMEOUT.
+-------------------------------------------------------------------------------
+local LGT = LibStub and LibStub:GetLibrary("LibGroupTalents-1.0", true)
+local INSPECT_TIMEOUT = 5
+local INSPECT_SPEC_TTL = 300
+local inspectedSpecs = {}   -- guid -> { name = tree name, time = GetTime() }
+local inspectListeners = {}
+local pendingGUID, pendingCount, lastNotify = nil, 0, 0
+
+-- Name of the tree holding the most points in the inspected talents.
+local function ReadInspectedSpecName()
+    local group = GetActiveTalentGroup(true)
+    local bestName, bestPoints = nil, 0
+    for index = 1, GetNumTalentTabs(true) do
+        local name, _, points = GetTalentTabInfo(index, true, false, group)
+        points = tonumber(points) or 0
+        if name and points > bestPoints then
+            bestName, bestPoints = name, points
+        end
+    end
+    return bestName
+end
+
+if hooksecurefunc and NotifyInspect then
+    hooksecurefunc("NotifyInspect", function(unit)
+        local now = GetTime()
+        if now - lastNotify > INSPECT_TIMEOUT then pendingCount = 0 end
+        lastNotify = now
+        pendingCount = pendingCount + 1
+        pendingGUID = unit and UnitGUID(unit)
+    end)
+
+    local inspectEvents = CreateFrame("Frame")
+    inspectEvents:RegisterEvent("INSPECT_TALENT_READY")
+    inspectEvents:SetScript("OnEvent", function()
+        pendingCount = pendingCount - 1
+        if pendingCount > 0 then return end
+        pendingCount = 0
+        local guid = pendingGUID
+        pendingGUID = nil
+        if not guid then return end
+        local name = ReadInspectedSpecName()
+        if name then inspectedSpecs[guid] = { name = name, time = GetTime() } end
+        for _, listener in ipairs(inspectListeners) do listener(guid) end
+    end)
+end
+
+-- Calls fn(guid) after each inspect result, with or without a spec.
+function Spec:OnInspect(fn)
+    inspectListeners[#inspectListeners + 1] = fn
+end
+
+-- Localized spec name of any player: read directly for the local player, then
+-- a recent inspect, then LibGroupTalents for group members. nil when unknown.
+function Spec:GetPlayerSpecName(guid, classToken)
+    if not guid then return nil end
+    if guid == UnitGUID("player") then
+        local info = self:GetCurrent()
+        return info and info.name
+    end
+    local cached = inspectedSpecs[guid]
+    if cached and GetTime() - cached.time < INSPECT_SPEC_TTL then return cached.name end
+    if not LGT then return nil end
+    local spec, c1, c2, c3 = LGT:GetGUIDTalentSpec(guid)
+    if not spec or (c1 + c2 + c3) == 0 then return nil end
+    -- A tree index instead of a name: nobody of that class was inspected yet.
+    if type(spec) == "number" then
+        local template = CLASS_SPECS[classToken] and CLASS_SPECS[classToken][spec]
+        return template and template.name
+    end
+    return spec
+end
+
+-- "Level 80 Human Paladin" -> "Level 80 Protection Paladin". nil when the text
+-- does not contain the race, leaving the caller on the stock line.
+function Spec:ReplaceRace(text, raceName, specName)
+    if not (text and raceName and raceName ~= "" and specName) then return nil end
+    local first, last = text:find(raceName, 1, true)
+    if not first then return nil end
+    return text:sub(1, first - 1) .. specName .. text:sub(last + 1)
 end
 
 EllesmereUI.Spec = Spec

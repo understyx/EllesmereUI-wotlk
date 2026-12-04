@@ -696,7 +696,10 @@ function PlateMethods:RefreshNamePosition(localOnly)
             local xOff, yOff = GetTextSlotOffsets(slotKey)
             if slotKey == "textSlotTop" then yOff = yOff + GetNameYOffset() end
             if self.nameOnly and GetTextSlot(slotKey) == "enemyName" then
-                yOff = yOff + (DB().friendlyNameOnlyYOffset or 0)
+                -- Name-only friendly plates have their own Y offset; the
+                -- enemy name slot offsets must not move them.
+                xOff = 0
+                yOff = DB().friendlyNameOnlyYOffset or 0
             end
             fs:ClearAllPoints()
             fs:SetPoint(cfg[1], self.health, cfg[2], cfg[3] + xOff, cfg[4] + yOff)
@@ -975,6 +978,7 @@ function PlateMethods:UpdateHealthColor()
         end
         self:RefreshNamePosition()
         self:UpdateAuras()
+        if ns.NT_Apply then ns.NT_Apply(self) end
     end
 
     local finalR, finalG, finalB = r, g, b
@@ -1814,11 +1818,14 @@ function ns.NT_Apply(plate)
         plate.borderFrame:SetAlpha(plate.nameOnly and 0 or alpha)
     end
     if plate.cast then plate.cast:SetAlpha(alpha) end
-    if plate.targetGlowFrame then plate.targetGlowFrame:SetAlpha(alpha) end
-    if plate.targetHighlight then plate.targetHighlight:SetAlpha(alpha) end
-    if plate.leftArrow then plate.leftArrow:SetAlpha(alpha) end
-    if plate.rightArrow then plate.rightArrow:SetAlpha(alpha) end
-    if plate.focusLetter then plate.focusLetter:SetAlpha(alpha) end
+    -- Name-only plates hide the bar, so the bar-shaped target visuals
+    -- (glow, highlight wash, arrows) must go with it.
+    local barAlpha = plate.nameOnly and 0 or alpha
+    if plate.targetGlowFrame then plate.targetGlowFrame:SetAlpha(barAlpha) end
+    if plate.targetHighlight then plate.targetHighlight:SetAlpha(barAlpha) end
+    if plate.leftArrow then plate.leftArrow:SetAlpha(barAlpha) end
+    if plate.rightArrow then plate.rightArrow:SetAlpha(barAlpha) end
+    if plate.focusLetter then plate.focusLetter:SetAlpha(barAlpha) end
     for _, slotKey in ipairs(ns.textSlotKeys) do
         local fs = plate[slotKey]
         if fs then fs:SetAlpha(alpha) end
@@ -2047,6 +2054,21 @@ do
         spacing = spacing or 2
         local stepX, stepY = sz + spacing, h + spacing
         local bottomAnchor = plate.cast or plate.health
+        -- Top auras stack above whatever text sits in the top slot, but stay
+        -- centered on the bar: cancel the text's X offset so moving the name
+        -- sideways does not drag the auras with it.
+        local topAnchor, topXComp = plate.health, 0
+        if posKey == "top" then
+            local topEl = GetTextSlot("textSlotTop")
+            local topFS = plate.textSlotTop
+            if topFS and topEl and topEl ~= "none" then
+                topAnchor = topFS
+                -- Name-only plates drop the slot X offset (RefreshNamePosition).
+                if not (plate.nameOnly and topEl == "enemyName") then
+                    topXComp = -(GetTextSlotOffsets("textSlotTop"))
+                end
+            end
+        end
         for i = 1, count do
             local slot = slots[i]
             if not slot then break end
@@ -2071,7 +2093,7 @@ do
                 if growth == "up" then dx, dy = 0, (i - 1) * stepY end
                 slot:SetPoint("BOTTOMRIGHT", plate.health, "TOPRIGHT", xOff + dx, GetDebuffYOffset() + yOff + dy)
             else
-                slot:SetPoint("BOTTOM", plate.health, "TOP", (i - (count + 1) / 2) * stepX + xOff, GetDebuffYOffset() + yOff)
+                slot:SetPoint("BOTTOM", topAnchor, "TOP", (i - (count + 1) / 2) * stepX + xOff + topXComp, GetDebuffYOffset() + yOff)
             end
         end
     end

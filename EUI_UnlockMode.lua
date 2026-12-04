@@ -1623,7 +1623,8 @@ end
 -------------------------------------------------------------------------------
 local _resizeNotifyThrottle = {}  -- [key] = GetTime() of last notify
 local _resizeLastSize = {}  -- [key] = { w = ..., h = ... }
-local RESIZE_THROTTLE_SEC = 0.05 -- ignore rapid-fire size changes within 50ms
+local RESIZE_THROTTLE_SEC = 0.05 -- coalesce rapid-fire size changes within 50ms
+local _resizeTrailing = {}  -- [key] = true while a trailing re-notify is queued
 
 -- Flag set by LayoutBar (action bars) to suppress position re-application
 -- during SetSize. LayoutBar handles its own edge re-anchoring.
@@ -1657,9 +1658,24 @@ function EllesmereUI.NotifyElementResized(key)
     --   with no event ever firing to re-cascade them.
     local suppressMatchProp = EllesmereUI._specProfileSwitching
                            or EllesmereUI._zoneTransitionActive
-    -- Throttle: skip if we just processed this key
+    -- A suppressed resize must still reach width/height-matched children
+    -- once the guard lifts; remember it so the guard-lift pass re-runs all
+    -- matches (otherwise a CDM bar that settled during the window leaves its
+    -- matched children on the stale/transient width until a manual re-match).
+    if suppressMatchProp then EllesmereUI._matchPropMissed = true end
+    -- Throttle: coalesce rapid-fire size changes, but never DROP the last
+    -- one -- a transient size followed by the final size within the window
+    -- used to propagate the transient width and silently discard the final.
+    -- A single trailing re-notify per key picks up the settled size.
     local now = GetTime()
     if _resizeNotifyThrottle[key] and (now - _resizeNotifyThrottle[key]) < RESIZE_THROTTLE_SEC then
+        if not _resizeTrailing[key] then
+            _resizeTrailing[key] = true
+            C_Timer.After(RESIZE_THROTTLE_SEC, function()
+                _resizeTrailing[key] = nil
+                EllesmereUI.NotifyElementResized(key)
+            end)
+        end
         return
     end
     _resizeNotifyThrottle[key] = now
@@ -4426,6 +4442,13 @@ do
             -- have time to finish rebuilding with final icon counts.
             C_Timer.After(2, function()
                 EllesmereUI._zoneTransitionActive = false
+                -- Catch up on any match propagation the guard swallowed.
+                if EllesmereUI._matchPropMissed and not EllesmereUI._specProfileSwitching then
+                    EllesmereUI._matchPropMissed = nil
+                    if EllesmereUI.ApplyAllWidthHeightMatches then
+                        pcall(EllesmereUI.ApplyAllWidthHeightMatches)
+                    end
+                end
             end)
         end
     end)

@@ -674,6 +674,7 @@ local defaults = {
         -- Health background status tint (Status Colors swatch in Extras).
         statusColorOffline = { r = 0x66/255, g = 0x66/255, b = 0x66/255 },  -- #666666
         statusColorDead    = { r = 0x24/255, g = 0x17/255, b = 0x17/255 },  -- #241717
+        statusColorVehicle = { r = 0.0, g = 0.62, b = 0.36 },  -- health fill while in a vehicle
 
         -- Buff Manager (indicator-centric model)
         bmIndicators      = {},  -- { [specKey] = { indicator1, indicator2, ... } }
@@ -1413,6 +1414,81 @@ local function GetSafeHealthPercent(unit)
     return UnitHealthPercent(unit, true, CurveConstants.ScaleTo100)
 end
 
+-------------------------------------------------------------------------------
+--  Vehicles (3.3.5). A member riding a vehicle with a vehicle UI is shown with
+--  the VEHICLE's health (its pet token: pet / partypetN / raidpetN) and the
+--  Vehicle status color; the name stays the owner's. Clicks follow through the
+--  secure "toggleForVehicle" attribute (SecureButton_GetModifiedUnit). Health
+--  events for the vehicle token are routed by small per-token trackers that
+--  exist only while someone is actually in a vehicle. All state lives on ns
+--  (main-chunk local cap).
+-------------------------------------------------------------------------------
+ns._VEHICLE_COLOR_FALLBACK = { r = 0.0, g = 0.62, b = 0.36 }
+ns._vehBtns = {}      -- [petToken] = { [button] = true }
+ns._vehTrackers = {}  -- [petToken] = event frame
+
+function ns._RFVehicleUnit(unit)
+    if not unit or not UnitHasVehicleUI or not UnitHasVehicleUI(unit) then return nil end
+    local pet
+    if unit == "player" then
+        pet = "pet"
+    else
+        local base, idx = unit:match("^(%a+)(%d+)$")
+        if base ~= "party" and base ~= "raid" then return nil end
+        pet = base .. "pet" .. idx
+    end
+    if UnitExists(pet) then return pet end
+    return nil
+end
+
+-- Re-resolve the button's vehicle token and move its health-event routing.
+function ns._RFSyncVehicle(button, d, unit)
+    local veh = ns._RFVehicleUnit(unit)
+    local old = d._vehicleUnit
+    if old == veh then return end
+    if old and ns._vehBtns[old] then
+        ns._vehBtns[old][button] = nil
+        if next(ns._vehBtns[old]) == nil then
+            ns._vehBtns[old] = nil
+            local t = ns._vehTrackers[old]
+            if t then t:UnregisterAllEvents() end
+        end
+    end
+    d._vehicleUnit = veh
+    if veh then
+        local set = ns._vehBtns[veh]
+        if not set then
+            set = {}
+            ns._vehBtns[veh] = set
+            local t = ns._vehTrackers[veh]
+            if not t then
+                t = CreateFrame("Frame")
+                t:SetScript("OnEvent", function(_, _, u)
+                    local bs = ns._vehBtns[u]
+                    if not bs then return end
+                    for b in pairs(bs) do
+                        local bd = GetFFD(b)
+                        if bd._vehicleUnit == u and b:IsVisible() then
+                            ns._UpdateButtonHealth(b)
+                        end
+                    end
+                end)
+                ns._vehTrackers[veh] = t
+            end
+            t:RegisterUnitEvent("UNIT_HEALTH", veh)
+            t:RegisterUnitEvent("UNIT_MAXHEALTH", veh)
+        end
+        set[button] = true
+    end
+end
+
+-- Unit whose health the button displays (vehicle token while riding).
+function ns._RFHealthUnit(d, unit)
+    local veh = d._vehicleUnit
+    if veh and UnitExists(veh) then return veh end
+    return unit
+end
+
 do
     local DEF100 = { r = 0, g = 1, b = 0 }
     local DEF50  = { r = 1, g = 1, b = 0 }
@@ -1549,6 +1625,13 @@ ns._ApplyHealthFill = function(d, unit, s)
         if fillTex then fillTex:SetAlpha(1) end
         local a = s.healthColorMode == "dark" and 1 or (s.healthBarOpacity or 100) / 100
         health:SetStatusBarColor(rc.r, rc.g, rc.b, a)
+        return
+    end
+    if d._vehicleUnit then
+        local c = s.statusColorVehicle or ns._VEHICLE_COLOR_FALLBACK
+        if fillTex then fillTex:SetAlpha(1) end
+        local a = s.healthColorMode == "dark" and 1 or (s.healthBarOpacity or 100) / 100
+        health:SetStatusBarColor(c.r, c.g, c.b, a)
         return
     end
     local r, g, b = GetHealthColor(unit, s)
@@ -1970,15 +2053,35 @@ ns._POWER_EVENT_NAMES = {
 ns._POWER_EVENT_SET = { UNIT_DISPLAYPOWER = true }
 for _, event in ipairs(ns._POWER_EVENT_NAMES) do ns._POWER_EVENT_SET[event] = true end
 
+local function InvalidatePowerEventCache(tracker)
+    tracker._powerEventsSynced = nil
+end
+
 ns._SyncPowerEvents = function(tracker, unit, enabled)
+    local isEnabled = enabled and true or false
+    local exists = isEnabled and unit and UnitExists(unit) or false
+    local powerType = exists and (UnitPowerType(unit) or 0) or nil
+    if tracker._powerEventsSynced
+        and tracker._powerEventsUnit == unit
+        and tracker._powerEventsType == powerType
+        and tracker._powerEventsEnabled == isEnabled then
+        return
+    end
+
     for _, event in ipairs(ns._POWER_EVENT_NAMES) do tracker:UnregisterEvent(event) end
     tracker:UnregisterEvent("UNIT_DISPLAYPOWER")
-    if not enabled or not unit or not UnitExists(unit) then return end
-    local events = ns._POWER_EVENTS_BY_TYPE[UnitPowerType(unit) or 0]
-    if events then
-        for _, event in ipairs(events) do tracker:RegisterUnitEvent(event, unit) end
+    if isEnabled and exists then
+        local events = ns._POWER_EVENTS_BY_TYPE[powerType]
+        if events then
+            for _, event in ipairs(events) do tracker:RegisterUnitEvent(event, unit) end
+        end
+        tracker:RegisterUnitEvent("UNIT_DISPLAYPOWER", unit)
     end
-    tracker:RegisterUnitEvent("UNIT_DISPLAYPOWER", unit)
+
+    tracker._powerEventsUnit = unit
+    tracker._powerEventsType = powerType
+    tracker._powerEventsEnabled = isEnabled
+    tracker._powerEventsSynced = true
 end
 
 ns._UpdatePowerBar = function(d, unit, s, animate, forceTint)
@@ -4092,6 +4195,9 @@ local function StyleButton(button)
     -- Secure click: left=target, right=menu
     button:RegisterForClicks("AnyUp")
     button:SetAttribute("type1", "target")
+    -- Target/cast on the vehicle while the member rides one (3.3.5 secure
+    -- template honours this for every action type, click-cast included).
+    button:SetAttribute("toggleForVehicle", true)
     -- Wildcard fallback so left-click target always survives even if the
     -- click-cast engine later clears the explicit type1 (e.g. on a disable
     -- transition).
@@ -4264,9 +4370,12 @@ local function UpdateButton(button)
     local smooth = s.smoothBars and Enum and Enum.StatusBarInterpolation
         and Enum.StatusBarInterpolation.ExponentialEaseOut
 
+    ns._RFSyncVehicle(button, d, unit)
+    local hu = ns._RFHealthUnit(d, unit)
+
     local health = d.health
     if health then
-        local pct = GetSafeHealthPercent(unit)
+        local pct = GetSafeHealthPercent(hu)
         health:SetMinMaxValues(0, 100)
         if smooth then
             health:SetValue(pct, smooth)
@@ -4360,17 +4469,17 @@ local function UpdateButton(button)
         if UnitIsDeadOrGhost(unit) or not UnitIsConnected(unit) then
             d.healthText:SetText("")
         elseif mode == "percent" then
-            local pct = GetSafeHealthPercent(unit)
+            local pct = GetSafeHealthPercent(hu)
             d.healthText:SetFormattedText("%.0f%%", pct)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "percentNoSign" then
-            local pct = GetSafeHealthPercent(unit)
+            local pct = GetSafeHealthPercent(hu)
             d.healthText:SetFormattedText("%.0f", pct)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "number" then
-            local curr = UnitHealth(unit, true)
+            local curr = UnitHealth(hu, true)
             if curr and AbbreviateNumbers then
                 d.healthText:SetText(AbbreviateNumbers(curr))
             elseif curr then
@@ -4379,21 +4488,21 @@ local function UpdateButton(button)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "numberPercent" then
-            local curr = UnitHealth(unit, true)
-            local pct = GetSafeHealthPercent(unit)
+            local curr = UnitHealth(hu, true)
+            local pct = GetSafeHealthPercent(hu)
             local numStr = (curr and AbbreviateNumbers) and AbbreviateNumbers(curr) or tostring(curr or 0)
             d.healthText:SetFormattedText("%s | %.0f%%", numStr, pct)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "percentNumber" then
-            local curr = UnitHealth(unit, true)
-            local pct = GetSafeHealthPercent(unit)
+            local curr = UnitHealth(hu, true)
+            local pct = GetSafeHealthPercent(hu)
             local numStr = (curr and AbbreviateNumbers) and AbbreviateNumbers(curr) or tostring(curr or 0)
             d.healthText:SetFormattedText("%.0f%% | %s", pct, numStr)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "missing" then
-            local curr = UnitHealthMissing(unit, true)
+            local curr = UnitHealthMissing(hu, true)
             d.healthText:SetText(C_StringUtil.TruncateWhenZero(curr))
             if d.healthText:GetText() then
                 if curr and AbbreviateNumbers then
@@ -5771,7 +5880,8 @@ ns._UpdateButtonHealth = function(button)
     local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
 
     local health = d.health
-    local pct = GetSafeHealthPercent(unit)
+    local hu = ns._RFHealthUnit(d, unit)
+    local pct = GetSafeHealthPercent(hu)
 
     -- Health bar
     if health then
@@ -5804,7 +5914,7 @@ ns._UpdateButtonHealth = function(button)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "number" then
-            local curr = UnitHealth(unit, true)
+            local curr = UnitHealth(hu, true)
             if curr and AbbreviateNumbers then
                 d.healthText:SetText(AbbreviateNumbers(curr))
             elseif curr then
@@ -5813,19 +5923,19 @@ ns._UpdateButtonHealth = function(button)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "numberPercent" then
-            local curr = UnitHealth(unit, true)
+            local curr = UnitHealth(hu, true)
             local numStr = (curr and AbbreviateNumbers) and AbbreviateNumbers(curr) or tostring(curr or 0)
             d.healthText:SetFormattedText("%s | %.0f%%", numStr, pct)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "percentNumber" then
-            local curr = UnitHealth(unit, true)
+            local curr = UnitHealth(hu, true)
             local numStr = (curr and AbbreviateNumbers) and AbbreviateNumbers(curr) or tostring(curr or 0)
             d.healthText:SetFormattedText("%.0f%% | %s", pct, numStr)
             local htr, htg, htb = GetHealthTextColor(unit, s)
             d.healthText:SetTextColor(htr, htg, htb, 0.9)
         elseif mode == "missing" then
-            local curr = UnitHealthMissing(unit, true)
+            local curr = UnitHealthMissing(hu, true)
             d.healthText:SetText(C_StringUtil.TruncateWhenZero(curr))
             if d.healthText:GetText() then
                 if curr and AbbreviateNumbers then
@@ -7001,6 +7111,7 @@ XF.EVENTS = {
     "UNIT_HEAL_PREDICTION", "UNIT_MAX_HEALTH_MODIFIERS_CHANGED",
     "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE",
     "UNIT_NAME_UPDATE", "UNIT_CONNECTION", "UNIT_IN_RANGE_UPDATE",
+    "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE",
 }
 
 -- Grow-on-demand construction: container + buttons through the full
@@ -7036,6 +7147,8 @@ XF.EnsureBuilt = function(count)
             if not b:IsVisible() then return end
             if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
                 ns._UpdateButtonHealth(b)
+            elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE" then
+                UpdateButton(b)
             elseif event == "UNIT_AURA" then
                 -- Mirror the hub's UNIT_AURA branch without the budget spill:
                 -- work stays bounded to the duplicated units.
@@ -7126,7 +7239,11 @@ function ns.XF_Apply()
         if XF.built then
             for _, b in ipairs(XF.buttons) do b:Hide() end
             XF.container:Hide()
-            for i = 1, #XF.trackers do XF.trackers[i]:UnregisterAllEvents() end
+            for i = 1, #XF.trackers do
+                local tracker = XF.trackers[i]
+                tracker:UnregisterAllEvents()
+                InvalidatePowerEventCache(tracker)
+            end
         end
         if XF.mover then XF.mover:Hide() end
         wipe(ns._xfUnitToButton)
@@ -7146,6 +7263,7 @@ function ns.XF_Apply()
         local unit = units[i]
         local t = XF.trackers[i]
         t:UnregisterAllEvents()
+        InvalidatePowerEventCache(t)
         if unit then
             -- Class token cache for the power border (mirrors RebuildUnitMap)
             local d = GetFFD(b)
@@ -7567,6 +7685,7 @@ local function CreateHeaders()
     local initConfig = ([[
         self:SetWidth(%d)
         self:SetHeight(%d)
+        self:SetAttribute("toggleForVehicle", true)
     ]]):format(bw, bh)
 
     -- Compute correct initial point/offset from saved growth direction
@@ -9393,6 +9512,20 @@ local function OnEvent(self, event, arg1, ...)
     elseif event == "UNIT_PHASE" then
         -- Phasing doesn't fire UNIT_IN_RANGE_UPDATE; re-evaluate all (rare).
         if ns._RangeSeedAll then ns._RangeSeedAll() end
+    elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE" then
+        -- The event may arrive on "player" while the button holds raidN (or
+        -- vice versa), so match by identity. Rare event, <= 45 map entries.
+        -- A short re-check covers the vehicle token appearing a frame late.
+        local vehUnit = arg1
+        local function refresh()
+            for _, map in ipairs({ unitToButton, ns._partyUnitToButton }) do
+                for u, b in pairs(map) do
+                    if b:IsVisible() and UnitIsUnit(u, vehUnit) then UpdateButton(b) end
+                end
+            end
+        end
+        refresh()
+        C_Timer.After(0.3, refresh)
     elseif event == "UNIT_HEALTH" then
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
         if btn then local t0 = ns.ProfBegin("UpdateButton:HEALTH"); ns._UpdateButtonHealth(btn); ns.ProfEnd("UpdateButton:HEALTH", t0) end
@@ -9976,6 +10109,7 @@ ns._CreatePartyHeader = function()
     local initConfig = ([[
         self:SetWidth(%d)
         self:SetHeight(%d)
+        self:SetAttribute("toggleForVehicle", true)
     ]]):format(bw, bh)
 
     local hdr = CreateFrame("Frame", "ERFPartyHeader", ns._partyContainerFrame, "SecureGroupHeaderTemplate")
@@ -15564,6 +15698,7 @@ function ERF:OnEnable()
         "UNIT_MAX_HEALTH_MODIFIERS_CHANGED",
         "UNIT_NAME_UPDATE", "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE",
         "PLAYER_FLAGS_CHANGED", "UNIT_CONNECTION", "UNIT_IN_RANGE_UPDATE",
+        "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE",
     }
     local function MakeUnitTracker(unit)
         local f = CreateFrame("Frame")

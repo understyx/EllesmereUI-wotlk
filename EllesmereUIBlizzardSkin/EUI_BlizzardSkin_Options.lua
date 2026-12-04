@@ -385,6 +385,16 @@ initFrame:SetScript("OnEvent", function(self)
                           if not EllesmereUIDB then EllesmereUIDB = {} end
                           EllesmereUIDB.tooltipItemLevel = v
                       end },
+                    { type="toggle", label="Show Specialization",
+                      tooltip="Shows a player's specialization in place of their race once it is known.",
+                      disabled=ttReskinOff, disabledTooltip="Reskin Tooltip",
+                      get=function()
+                          return not EllesmereUIDB or EllesmereUIDB.tooltipShowSpec ~= false
+                      end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.tooltipShowSpec = v
+                      end },
                     { type="toggle", label="Show Guild Rank",
                       disabled=ttReskinOff, disabledTooltip="Reskin Tooltip",
                       get=function()

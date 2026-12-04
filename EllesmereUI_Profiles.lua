@@ -1438,6 +1438,7 @@ function EllesmereUI.RefreshAllAddons()
     if EllesmereUI._applyFPSCounter then EllesmereUI._applyFPSCounter() end
     if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
     if _G._EUI_PaladinAuras_Apply then _G._EUI_PaladinAuras_Apply() end
+    if _G._EUI_FocusBuffs_Apply then _G._EUI_FocusBuffs_Apply() end
     -- PallyPower first: consumers such as AuraBuffReminders must see its new
     -- profile state before their own refresh pass runs.
     if EllesmereUI.PallyPower and EllesmereUI.PallyPower.RefreshProfile then
@@ -1818,7 +1819,7 @@ do
     -- Tooltips, Menus & Popups tab
     add({
         "customTooltips", "tooltipFontScale", "tooltipPlayerTitles",
-        "tooltipItemLevel", "tooltipMythicScore", "tooltipShowMount",
+        "tooltipItemLevel", "tooltipShowSpec", "tooltipMythicScore", "tooltipShowMount",
         "tooltipShowGuildRank", "tooltipShowTarget", "tooltipShowMode",
         "tooltipShowModifier", "tooltipGrowthDirection",
         "uberTooltips", "uberTooltipsManual", "tooltipHideHealthStrip",
@@ -4501,11 +4502,37 @@ local function BuildStringPopup(title, subtitle, readOnly, onConfirm, confirmLab
         end)
     end
 
+    -- 3.3.5 EditBoxes have no GetNumLines: estimate wrapped line count from
+    -- an average glyph width measured on a hidden FontString with the same
+    -- font. Measuring the full export string directly would force a layout
+    -- of a very long string, so only a sample is measured.
+    local measureFS = sc:CreateFontString(nil, "BACKGROUND")
+    measureFS:SetFont(FONT, 11, "")
+    measureFS:Hide()
+    local function EstimateTextHeight(text, lineH)
+        if editBox.GetNumLines then return editBox:GetNumLines() * lineH end
+        local boxW = editBox:GetWidth() or 0
+        if boxW <= 0 then boxW = (POPUP_W - 54) end
+        local sample = text:sub(1, 200):gsub("\n", "")
+        local avgW = 6
+        if #sample > 0 then
+            measureFS:SetText(sample)
+            local w = measureFS:GetStringWidth() or 0
+            if w > 0 then avgW = w / #sample end
+        end
+        local perLine = math.max(1, math.floor(boxW / avgW))
+        local lines = 0
+        for seg in (text .. "\n"):gmatch("([^\n]*)\n") do
+            lines = lines + math.max(1, math.ceil(#seg / perLine))
+        end
+        return lines * lineH
+    end
+
     -- Resize scroll child to fit editbox content
     local function RefreshHeight()
         C_Timer.After(0.01, function()
             local lineH = (editBox.GetLineHeight and editBox:GetLineHeight()) or 14
-            local h = editBox:GetNumLines() * lineH
+            local h = EstimateTextHeight(editBox:GetText() or "", lineH)
             local sfH = sf:GetHeight() or 100
             -- Only grow scroll child beyond the visible area when content is taller
             if h <= sfH then

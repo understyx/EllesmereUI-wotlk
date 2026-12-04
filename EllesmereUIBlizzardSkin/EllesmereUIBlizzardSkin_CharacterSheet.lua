@@ -169,6 +169,14 @@ end
 
 EllesmereUI.GetEnchantText  = EUI_GetEnchantText
 
+-- Retail level line shared with the inspect sheet: "Level 80" in gold, then the
+-- label ("<Spec> <Class>") in the class color.
+function EllesmereUI.FormatSheetLevelText(level, classToken, label)
+    local cc = (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[classToken]
+    local hex = cc and string.format("%02x%02x%02x", cc.r * 255, cc.g * 255, cc.b * 255) or "ffffff"
+    return string.format("|cffffd100%s %s|r |cff%s%s|r", LEVEL or "Level", level == -1 and "??" or level, hex, label)
+end
+
 -- Empty-socket atlas map (key names come from GetItemStats return keys).
 local EUI_EMPTY_SOCKET_ATLAS = {
     EMPTY_SOCKET_META       = "socket-meta",
@@ -616,9 +624,7 @@ local function PreSkinCharacterSheet()
             local spec = EUI and EUI.Spec and EUI.Spec:GetCurrent()
             local specName = spec and spec.points and spec.points > 0 and spec.name
             local label = specName and (specName .. " " .. className) or className
-            local cc = (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[classToken]
-            local hex = cc and string.format("%02x%02x%02x", cc.r * 255, cc.g * 255, cc.b * 255) or "ffffff"
-            CharacterLevelText:SetText(string.format("|cffffd100%s %d|r |cff%s%s|r", LEVEL or "Level", level, hex, label))
+            CharacterLevelText:SetText(EllesmereUI.FormatSheetLevelText(level, classToken, label))
         end
         hooksecurefunc("PaperDollFrame_SetLevel", SetRetailLevelText)
         local levelEvents = EllesmereUI.SafeCreateFrame("Frame")

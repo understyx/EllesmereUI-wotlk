@@ -221,6 +221,21 @@ function RoleDetector:GetRoleByGUID(guid)
     return "NONE", "unknown"
 end
 
+-- Active spec ID of a player from talents: read directly for the local player,
+-- LibGroupTalents for group members. nil until talent data has arrived or once
+-- the player has left the group.
+function RoleDetector:GetSpecIDByGUID(guid, classToken)
+    if not guid or not EUI.Spec then return nil end
+    if guid == UnitGUID("player") then return EUI.Spec:GetCurrentID() end
+    if not LGT then return nil end
+    local tree, c1, c2, c3 = LGT:GetGUIDTalentSpec(guid)
+    if not tree or (c1 + c2 + c3) == 0 then return nil end
+    local best = 1
+    if c2 > c1 and c2 > c3 then best = 2
+    elseif c3 > c1 and c3 > c2 then best = 3 end
+    return EUI.Spec:GetIDForClassTree(classToken, best)
+end
+
 function RoleDetector:Refresh(unit)
     if LGT and unit and UnitExists(unit) and UnitIsPlayer(unit) then
         LGT:GetUnitTalents(unit, true)

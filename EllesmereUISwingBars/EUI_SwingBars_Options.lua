@@ -102,7 +102,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:DualRow(parent, y,
             { type = "slider", text = "Label Font Size", min = 8, max = 24, step = 1,
-              disabled = function() return Disabled() or not P().showLabels end,
+              disabled = function() return Disabled() or (not P().showLabels and P().showTimer == false) end,
               disabledTooltip = function() return Disabled() and "Swingbars" or "Show Bar Labels" end,
               getValue = function() return P().fontSize end,
               setValue = function(v) P().fontSize = v; Apply() end },
@@ -110,6 +110,14 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = Disabled, disabledTooltip = "Swingbars",
               getValue = function() return P().showBorder end,
               setValue = function(v) P().showBorder = v and true or false; Apply(); EllesmereUI:RefreshPage() end }
+        ); y = y - h
+
+        _, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Show Swing Timer",
+              disabled = Disabled, disabledTooltip = "Swingbars",
+              getValue = function() return P().showTimer ~= false end,
+              setValue = function(v) P().showTimer = v and true or false; Apply(); EllesmereUI:RefreshPage() end },
+            nil
         ); y = y - h
 
         _, h = W:Spacer(parent, y, 20); y = y - h

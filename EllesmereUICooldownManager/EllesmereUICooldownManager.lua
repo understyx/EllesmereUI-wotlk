@@ -1664,8 +1664,8 @@ local function ComputeLiveSpecKey()
 end
 ns.ComputeLiveSpecKey = ComputeLiveSpecKey
 
--- Kept for any legacy callers that need a per-character identifier.
--- No longer used for spec storage.
+-- Character-scoped key for the cosmetic per-spec bar-size cache; spec data
+-- itself is keyed only by the active spec.
 function ns.GetCharKey()
     local name = UnitName("player") or "Unknown"
     local realm = GetRealmName() or "Unknown"
@@ -5416,6 +5416,31 @@ function ns.StyleCustomChargeText(icon, barKey)
     fs:SetPoint(scPoint, txOverlay or icon, scPoint, scX, scY)
 end
 
+-- Default countdown color while a "Buff Duration" spell's buff is on you.
+ns.CDM_ACTIVE_TEXT_R, ns.CDM_ACTIVE_TEXT_G, ns.CDM_ACTIVE_TEXT_B = 0.3, 1, 0.3
+
+-- Recolor one icon's countdown for its current state (buff on you vs cooling
+-- down). Called by the viewer shim only when that state flips, so it is not a
+-- per-tick path.
+local function ColorCountdownRegions(cd, r, g, b, ...)
+    for i = 1, select("#", ...) do
+        local rgn = select(i, ...)
+        if rgn and rgn.GetObjectType and rgn:GetObjectType() == "FontString" then
+            rgn:SetTextColor(r, g, b)
+        end
+    end
+end
+function ns.ApplyCdTextStateColor(frame)
+    local fd = frame and _getFD(frame)
+    local cd = (fd and fd.cooldown) or (frame and (frame._cooldown or frame.Cooldown))
+    if not (cd and cd._euiCdTextR) then return end
+    local r, g, b = cd._euiCdTextR, cd._euiCdTextG, cd._euiCdTextB
+    if cd._euiActTextR and frame.wasSetFromAura == true then
+        r, g, b = cd._euiActTextR, cd._euiActTextG, cd._euiActTextB
+    end
+    ColorCountdownRegions(cd, r, g, b, cd:GetRegions())
+end
+
 local function RefreshCDMIconAppearance(barKey)
     local icons = cdmBarIcons[barKey]
     if not icons then return end
@@ -5660,10 +5685,26 @@ local function RefreshCDMIconAppearance(barKey)
                 -- or stomped anchor first becomes VISIBLE -- with CENTER, our
                 -- result and Blizzard's default were indistinguishable, so this
                 -- pass could silently no-op and nobody could tell.
+                -- Two text colors: cooling down (cdR/G/B) and, for spells with
+                -- per-spell "Buff Duration", while that buff is on you. The
+                -- shim flips between them via ns.ApplyCdTextStateColor.
+                cd._euiCdTextR, cd._euiCdTextG, cd._euiCdTextB = cdR, cdG, cdB
+                if ssb and ssb.trackBuffDuration then
+                    cd._euiActTextR = ssb.activeTextR or ns.CDM_ACTIVE_TEXT_R
+                    cd._euiActTextG = ssb.activeTextG or ns.CDM_ACTIVE_TEXT_G
+                    cd._euiActTextB = ssb.activeTextB or ns.CDM_ACTIVE_TEXT_B
+                else
+                    cd._euiActTextR = nil
+                end
+                local useAct = cd._euiActTextR and icon.wasSetFromAura == true
                 for _, rgn in pairs({ cd:GetRegions() }) do
                     if rgn and rgn.GetObjectType and rgn:GetObjectType() == "FontString" then
                         EllesmereUI.ApplyIconTextFont(rgn, cdFont, cdSize, "cdm")
-                        rgn:SetTextColor(cdR, cdG, cdB)
+                        if useAct then
+                            rgn:SetTextColor(cd._euiActTextR, cd._euiActTextG, cd._euiActTextB)
+                        else
+                            rgn:SetTextColor(cdR, cdG, cdB)
+                        end
                         ns.AnchorCooldownText(rgn, cd, cdPosition, cdX, cdY)
                     end
                 end

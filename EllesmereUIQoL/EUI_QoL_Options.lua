@@ -7,7 +7,7 @@ local PAGE_CURSOR   = "Cursor"
 
 local PAGE_SHIFTER  = "Shifter"
 local PAGE_MOVEMENT = "Movement Alerts"
-local PAGE_PALADIN  = "Paladin Auras"
+local PAGE_PALADIN  = "Group Auras"
 local PAGE_BUFFS    = "Buff Removal"
 
 -------------------------------------------------------------------------------
@@ -2211,7 +2211,7 @@ initFrame:SetScript("OnEvent", function(self)
         title       = "Quality of Life",
         description = "Quality of life features and custom cursor.",
         pages       = { PAGE_QOL, PAGE_CURSOR, PAGE_SHIFTER, PAGE_MOVEMENT, PAGE_PALADIN, PAGE_BUFFS },
-        searchTerms = { "cursor", "macro", "fps", "logging", "combat log", "warcraft logs", "shifter", "move", "drag", "position", "demodal", "drift", "combat alert", "enter combat", "leave combat", "in combat", "combat text", "combat notification", "transform", "transforms", "costume", "disguise", "chef's hat", "noggenfogger", "target distance", "distance to target", "range text", "yard", "yards", "movement", "mobility", "gap closer", "blink", "tricks", "tricks of the trade", "misdirection", "threat transfer", "buff removal", "auto cancel", "cancel aura", "party", "raid", "solo", "open world", "arena", "seal blacklist", "boss blacklist", "divine intervention", "hand of protection", "divine sacrifice", "chaos bane", "shadowmourne", "paladin", "paladin auras", "devotion aura", "retribution aura", "concentration aura", "resistance aura", "crusader aura" },
+        searchTerms = { "cursor", "macro", "fps", "logging", "combat log", "warcraft logs", "shifter", "move", "drag", "position", "demodal", "drift", "combat alert", "enter combat", "leave combat", "in combat", "combat text", "combat notification", "transform", "transforms", "costume", "disguise", "chef's hat", "noggenfogger", "target distance", "distance to target", "range text", "yard", "yards", "movement", "mobility", "gap closer", "blink", "tricks", "tricks of the trade", "misdirection", "threat transfer", "buff removal", "auto cancel", "cancel aura", "party", "raid", "solo", "open world", "arena", "seal blacklist", "boss blacklist", "divine intervention", "hand of protection", "divine sacrifice", "chaos bane", "shadowmourne", "paladin", "paladin auras", "devotion aura", "retribution aura", "concentration aura", "resistance aura", "crusader aura", "focus buffs", "power infusion", "hysteria", "focus", "trinket procs" },
         buildPage   = function(pageName, parent, yOffset)
             if pageName == PAGE_QOL then
                 return BuildQoLPage(pageName, parent, yOffset)
@@ -2227,7 +2227,11 @@ initFrame:SetScript("OnEvent", function(self)
                 return _G._EUI_BuildMovementAlertPage(pageName, parent, yOffset)
             end
             if pageName == PAGE_PALADIN and _G._EUI_BuildPaladinAurasPage then
-                return _G._EUI_BuildPaladinAurasPage(pageName, parent, yOffset)
+                local total = _G._EUI_BuildPaladinAurasPage(pageName, parent, yOffset) or 0
+                if _G._EUI_BuildFocusBuffsSection then
+                    total = total + (_G._EUI_BuildFocusBuffsSection(pageName, parent, yOffset - total) or 0)
+                end
+                return total
             end
             if pageName == PAGE_BUFFS and _G._EUI_BuildBuffRemovalPage then
                 return _G._EUI_BuildBuffRemovalPage(pageName, parent, yOffset)
@@ -2315,6 +2319,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._ShutdownShifter then EllesmereUI._ShutdownShifter() end
             if _G._EUI_AutoLogging_Check then _G._EUI_AutoLogging_Check() end
             if _G._EUI_PaladinAuras_Reset then _G._EUI_PaladinAuras_Reset() end
+            if _G._EUI_FocusBuffs_Reset then _G._EUI_FocusBuffs_Reset() end
             EllesmereUI:InvalidatePageCache()
         end,
     })

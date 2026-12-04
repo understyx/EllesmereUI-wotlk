@@ -1550,8 +1550,17 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     -- Only add cpPush when anchoring to health bar (top slot is "none")
                     local slotCpPush = (slotTop == "none") and cpPush or 0
+                    -- Cancel the top text's own X shift so moving the name
+                    -- sideways does not drag the auras with it.
+                    local anchorXComp = 0
+                    if anchor ~= health then
+                        anchorXComp = -(DBVal("textSlotTopXOffset") or 0)
+                        if anchor == nameFS then
+                            anchorXComp = anchorXComp - (pvNameMarkerReserve or 0) * 0.5
+                        end
+                    end
                     frame:SetPoint("BOTTOM", anchor, "TOP",
-                        (index - (count + 1) / 2) * slotSpacing + sxOff, debuffY + slotCpPush + syOff)
+                        (index - (count + 1) / 2) * slotSpacing + sxOff + anchorXComp, debuffY + slotCpPush + syOff)
                 elseif slotName == "left" then
                     local sideOff = DBVal("sideAuraXOffset") or defaults.sideAuraXOffset
                     frame:SetPoint("BOTTOMRIGHT", health, "BOTTOMLEFT", -sideOff - (index - 1) * slotSpacing + sxOff, syOff)

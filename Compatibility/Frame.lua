@@ -274,6 +274,11 @@ local function ApplyCooldownCompat(target)
     if not target.SetHideCountdownNumbers then
         target.SetHideCountdownNumbers = function(self, hide)
             self._euiHideCountdownNumbers = hide and true or false
+            -- Callers that explicitly ask for numbers style the countdown by
+            -- walking GetRegions() right after this call (retail creates the
+            -- FontString up front). Create ours now so that styling sticks
+            -- instead of the first cooldown rendering in STANDARD_TEXT_FONT.
+            if not hide then EnsureCooldownText(self) end
             if self._euiCooldownFinish and self._euiCooldownFinish > GetTime() then
                 local now = GetTime()
                 if self._euiCooldownFinish - now > 1.5 then

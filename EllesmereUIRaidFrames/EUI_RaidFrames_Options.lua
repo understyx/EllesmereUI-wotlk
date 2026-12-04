@@ -4252,6 +4252,9 @@ initFrame:SetScript("OnEvent", function(self)
                 { tooltip = "Dead", hasAlpha = false,
                   getValue = function() local c = SGet("statusColorDead"); if c then return c.r, c.g, c.b end return 0x24/255, 0x17/255, 0x17/255 end,
                   setValue = function(r, g, b) SWrite("statusColorDead", { r=r, g=g, b=b }); ReloadAndUpdate() end },
+                { tooltip = "In Vehicle", hasAlpha = false,
+                  getValue = function() local c = SGet("statusColorVehicle"); if c then return c.r, c.g, c.b end return 0.0, 0.62, 0.36 end,
+                  setValue = function(r, g, b) SWrite("statusColorVehicle", { r=r, g=g, b=b }); ReloadAndUpdate() end },
               } });  y = y - h
 
         -- Right-click + drag over a raid/party frame turns the camera (mouselook).

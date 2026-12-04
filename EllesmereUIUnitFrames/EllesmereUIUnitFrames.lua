@@ -172,8 +172,22 @@ local defaults = {
             buffIconZoom   = 0.055,
             debuffIconZoom = 0.055,
             durationFormat = "blizzard",
-            buffUnlockPos   = nil,
-            debuffUnlockPos = nil,
+            -- Layout (3.3.5 BuffFrame takeover; see _PlayerAuras.lua)
+            buffsPerRow    = 8,
+            debuffsPerRow  = 8,
+            spacingX       = 5,
+            spacingY       = 15,
+            growthX        = "left",   -- "left" | "right"
+            growthY        = "down",   -- "down" | "up"
+            -- Sorting & filtering
+            sortMethod     = "index",  -- "index" | "timeDesc" | "timeAsc" | "name"
+            ownFirst       = false,
+            hidePermanent  = false,
+            maxBuffs       = 32,
+            maxDebuffs     = 16,
+            buffUnlockPos    = nil,
+            debuffUnlockPos  = nil,
+            enchantUnlockPos = nil,
         },
         externalDefensives = {
             enabled       = false,
@@ -1946,14 +1960,11 @@ end]]
 oUF.Tags.Events["eui-healabsorbshort"] = (_G.EllesmereUIHealAbsorb and _G.EllesmereUIHealAbsorb.isLegacy)
     and "UNIT_HEALTH" or "UNIT_HEAL_ABSORB_AMOUNT_CHANGED"
 
--- eui-level: the unit's effective level (scaling-aware), "??" when unknowable
--- (skull bosses).
+-- eui-level: the unit's level, "??" when unknowable (skull bosses report -1).
+-- 3.3.5 has no UnitEffectiveLevel (level scaling) or battle-pet API.
 oUF.Tags.Methods["eui-level"] = function(u)
     if not u or not UnitExists(u) then return "" end
-    local l = UnitEffectiveLevel(u)
-    if UnitIsWildBattlePet(u) or UnitIsBattlePetCompanion(u) then
-        l = UnitBattlePetLevel(u)
-    end
+    local l = UnitLevel(u)
     if not l or l <= 0 then return "??" end
     return l
 end

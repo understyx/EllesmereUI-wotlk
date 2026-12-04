@@ -7,18 +7,15 @@
 --  first loaded CORE module and pulses the overrides glyph on its toolbar.
 --  Users with no core module loaded are skipped entirely (stamped silently).
 --
---  NEW users never see it. The new-vs-existing guarantee mirrors
---  EllesmereUI_WindowSkinsPopup.lua: at the parent ADDON_LOADED, EllesmereUIDB
---  still reflects ONLY the previous session's data, because child addons have
+--  NEW users never see it. At the parent ADDON_LOADED, EllesmereUIDB still
+--  reflects ONLY the previous session's data, because child addons have
 --  not initialized their per-profile DBs yet this session. So a profile that
 --  already carries `addons` data can only have come from a prior version =
 --  an existing/upgrade user. A nil DB, or a DB with no prior addon data, is a
 --  fresh install: we stamp it at login so it never fires later either.
 --
 --  Fires once, at PLAYER_LOGIN. Guarded by EllesmereUIDB.specOverridesIntroShown.
---  Defers behind the Raid Frames, Patch Notes, and Window Skins intro popups
---  if any is also pending (a user upgrading across several versions at once),
---  so the announcements never stack on a single login.
+--  Holds the automatic addon-conflict check while this popup is open.
 -------------------------------------------------------------------------------
 
 local EllesmereUI = _G.EllesmereUI
@@ -365,14 +362,6 @@ loader:SetScript("OnEvent", function(self, event, addonName)
         local function TryShow()
             if EllesmereUIDB and EllesmereUIDB.specOverridesIntroShown then
                 ReleaseConflictCheck()
-                return
-            end
-            -- Defer behind the older intro popups if any is still pending or
-            -- open, so announcements never stack on a single login.
-            if EllesmereUI._raidFramesIntroPending
-               or EllesmereUI._patchNotesIntroPending
-               or EllesmereUI._windowSkinsIntroPending then
-                C_Timer.After(0.4, TryShow)
                 return
             end
             -- Only announce if the override system is actually present AND

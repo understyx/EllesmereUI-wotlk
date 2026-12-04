@@ -1228,18 +1228,18 @@ local function PlayThresholdSound(key)
     end
 end
 
--- [element] = { unit, iid, ind }
+-- [element] = { iid, ind, expirationTime, soundFired }
 local thresholdRegistry = {}
--- PERF NOTE: Profile the 0.25s sound-threshold ticker with many active raid icons.
+-- Only sound-enabled indicators are registered. Cache expiration from each
+-- aura refresh so the ticker does not repeat the Wrath compatibility lookup.
 local thresholdTicker = EllesmereUI.SafeCreateFrame("Frame")
 thresholdTicker:Hide()
 local thresholdElapsed = 0
-local function EvalThreshold(element, e)
+local function EvalThreshold(e)
     local ind = e.ind
     local sKey = ind and ind.thresholdSound
     if sKey and sKey ~= "none" then
-        local aura = C_UnitAuras.GetAuraDataByAuraInstanceID(e.unit, e.iid)
-        local exp = aura and aura.expirationTime
+        local exp = e.expirationTime
         if exp then
             if (exp - GetTime()) <= (ind.threshold or 3) then
                 if not e.soundFired then
@@ -1262,54 +1262,27 @@ thresholdTicker:SetScript("OnUpdate", function(_, dt)
             thresholdRegistry[element] = nil   -- self-prune hidden / recycled pool frames
         else
             any = true
-            EvalThreshold(element, e)
+            -- Expiration only moves forward again on an aura refresh, which
+            -- RegisterThreshold evaluates immediately (including same-IID refreshes).
+            if not e.soundFired then EvalThreshold(e) end
         end
     end
     if not any then thresholdTicker:Hide() end
 end)
 
-local function RegisterThreshold(element, unit, iid, ind)
+local function RegisterThreshold(element, iid, ind, expirationTime)
     local e = thresholdRegistry[element]
     if not e then e = {}; thresholdRegistry[element] = e end
     -- New aura instance -> re-arm the sound edge flag (a reapplied buff is a
     -- fresh crossing); same instance keeps it so re-registers never double-fire.
     if e.iid ~= iid then e.soundFired = nil end
-    e.unit, e.iid, e.ind = unit, iid, ind
+    e.iid, e.ind, e.expirationTime = iid, ind, expirationTime
     thresholdTicker:Show()
-    EvalThreshold(element, e)   -- immediate, so an already-crossed sound cue is not delayed
+    EvalThreshold(e)   -- immediate, so an already-crossed sound cue is not delayed
 end
 
 local function UnregisterThreshold(element)
     thresholdRegistry[element] = nil
-end
-
--- Temporary diagnostic for the threshold sound: /rfthsdbg snapshots every
--- registered threshold element's sound-decision inputs as of right now.
-SLASH_RFTHSDBG1 = "/rfthsdbg"
-SlashCmdList.RFTHSDBG = function()
-    local now = GetTime()
-    local n = 0
-    for element, e in pairs(thresholdRegistry) do
-        n = n + 1
-        local ind = e.ind
-        local sKey = (ind and (ind.thresholdSound or "unset")) or "NIL-IND"
-        local expInfo, remInfo = "no-aura", "?"
-        local aura = C_UnitAuras.GetAuraDataByAuraInstanceID(e.unit, e.iid)
-        if aura then
-            local exp = aura.expirationTime
-            if exp == nil then expInfo = "nil-exp" else
-                expInfo = "ok"
-                remInfo = string.format("%.1f", exp - now)
-            end
-        end
-        print(("|cff0cd29f[THSND]|r unit=%s iid=%s key=%s exp=%s rem=%s thr=%s fired=%s shown=%s"):format(
-            tostring(e.unit), tostring(e.iid), tostring(sKey), expInfo, remInfo,
-            tostring(ind and (ind.threshold or 3) or "?"), tostring(e.soundFired or false),
-            tostring(element.IsShown and element:IsShown() or false)))
-    end
-    print(("|cff0cd29f[THSND]|r entries=%d tickerShown=%s throttleAgo=%.1f"):format(
-        n, tostring(thresholdTicker:IsShown()),
-        now - _thresholdSoundLast))
 end
 
 local function ApplyEffectBorder(borderFrame, ind, r, g, b, a)
@@ -2025,7 +1998,7 @@ function ns.BM_UpdateIndicators(button, unit, db, updateInfo, auraScan)
                                 if textThresholdMode then
                                     if ind.thresholdEnabled and tiid
                                        and ind.thresholdSound and ind.thresholdSound ~= "none" then
-                                        RegisterThreshold(f, unit, tiid, ind)
+                                        RegisterThreshold(f, tiid, ind, aura.expirationTime)
                                     else
                                         UnregisterThreshold(f)
                                     end

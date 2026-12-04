@@ -106,6 +106,18 @@ local function SkinGuildBank()
 	Each({ "GuildBankFrameDepositButton", "GuildBankFramePurchaseButton" }, WSkin.HandleRetailButton, true)
 	WSkin:ApplyRetailTypography(_G.GuildBankLimitLabel, "secondary")
 	WSkin:ApplyRetailTypography(_G.GuildBankTabTitle, "section")
+	-- The native title sits where the inset card now starts; the card is a
+	-- child frame, so it draws over the parent's FontString. Park the title
+	-- in the strip above the card instead.
+	if _G.GuildBankTabTitle then
+		ClearPoints(_G.GuildBankTabTitle)
+		Point(_G.GuildBankTabTitle, "BOTTOM", frame.inset, "TOP", 0, 6)
+		if _G.GuildBankTabTitle.SetDrawLayer then _G.GuildBankTabTitle:SetDrawLayer("OVERLAY") end
+	end
+	for _, suffix in ipairs({ "", "Left", "Right" }) do
+		local bg = _G["GuildBankTabTitleBackground" .. suffix]
+		if bg and bg.SetAlpha then bg:SetAlpha(0) end
+	end
 	WSkin:ApplyRetailTypography(_G.GuildBankFramePurchaseInfoText, "secondary")
 
 	Each({ "GuildBankInfoScrollFrame", "GuildBankTransactionsScrollFrame" }, WSkin.StripTextures)

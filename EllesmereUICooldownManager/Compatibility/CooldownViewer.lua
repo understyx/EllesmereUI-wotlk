@@ -793,6 +793,23 @@ local function TargetAtOrBelowHealthPct(pct)
     return (UnitHealth("target") or 0) * 100 <= maxHealth * pct
 end
 
+-- Spell IDs whose cooldown-tracked rows should also show the spell's own
+-- buff on the player (CDM per-spell "Buff Duration"). nil when unused, so the
+-- checks below cost one table read.
+local cooldownAuraSpells
+
+local function TracksCooldownAura(def)
+    if not cooldownAuraSpells or def.trackingType ~= "cooldown" then return false end
+    if def.spellID and cooldownAuraSpells[def.spellID] then return true end
+    local ids = def.spellIDs
+    if ids then
+        for i = 1, #ids do
+            if cooldownAuraSpells[ids[i]] then return true end
+        end
+    end
+    return false
+end
+
 local function RefreshAdapterVisual(frame)
     if not frame then return end
     local cdID = frame.cooldownID
@@ -800,6 +817,7 @@ local function RefreshAdapterVisual(frame)
     local avail = availability[cdID]
     local state = runtimeState[cdID]
     if not def then return end
+    local trackCdAura = TracksCooldownAura(def)
     local wasShown = frame:IsShown()
 
     frame:UpdateInfo()
@@ -878,7 +896,11 @@ local function RefreshAdapterVisual(frame)
     local wasActive = frame._adapterActive == true
     local previousAuraSpellID = frame._activeAuraSpellID
     frame._adapterActive = isActive and true or false
-    frame.wasSetFromAura = isAura and state and state.auraActive or false
+    local wasFromAura = frame.wasSetFromAura == true
+    frame.wasSetFromAura = (isAura or trackCdAura) and state and state.auraActive or false
+    -- "Buff Duration" icon switched between buff-on-you and cooldown; recolor
+    -- after CooldownFrame_Set below, which may create the countdown text.
+    local recolorCdText = trackCdAura and wasFromAura ~= (frame.wasSetFromAura == true)
     local activeAuraSpellID = isAura and state and state.auraActive
         and state.matchedAuraSpellID or nil
     frame._activeAuraSpellID = activeAuraSpellID
@@ -887,7 +909,7 @@ local function RefreshAdapterVisual(frame)
 
     if frame.Cooldown then
         local start, duration = 0, 0
-        if isAura and state and state.auraActive then
+        if (isAura or trackCdAura) and state and state.auraActive then
             duration = state.auraDuration or 0
             local expiration = state.auraExpiration or 0
             if duration > 0 and expiration > 0 then start = expiration - duration end
@@ -898,6 +920,7 @@ local function RefreshAdapterVisual(frame)
         CooldownFrame_Set(frame.Cooldown, start, duration,
             isActive and duration > 0 and 1 or 0)
     end
+    if recolorCdText and ns.ApplyCdTextStateColor then ns.ApplyCdTextStateColor(frame) end
 
     if isAura and (wasActive ~= (isActive and true or false)
         or (isActive and not wasShown)
@@ -1773,11 +1796,18 @@ local function ReevaluateState()
                 state.internalCooldownExpiration = nil
             end
 
+            local trackCdAura = TracksCooldownAura(def)
             if def.trackingType == "aura" or def.trackingType == "debuff"
                 or def.trackingType == "cooldown_and_aura"
-                or def.trackingType == "cooldown_and_debuff" then
+                or def.trackingType == "cooldown_and_debuff"
+                or trackCdAura then
                 local auraIDs = def.auraSpellIDs
                 local auraID = avail.activeAuraSpellID
+                if trackCdAura then
+                    -- The cast spell's own buff: every rank is the same aura.
+                    auraIDs = def.spellIDs
+                    auraID = auraID or spellID or def.spellID
+                end
                 if auraID or auraIDs then
                     local wasAuraActive = state.auraActive == true
                     local auraUnit = (def.trackingType == "debuff"
@@ -1825,6 +1855,15 @@ local function ReevaluateState()
                         state.matchedAuraUnitGUID = nil
                     end
                 end
+            elseif def.trackingType == "cooldown" and state.auraActive then
+                -- "Buff Duration" was switched off while the buff was up.
+                state.auraActive = false
+                state.auraDuration = 0
+                state.auraExpiration = 0
+                state.auraStacks = 0
+                state.matchedAuraSpellID = nil
+                state.matchedAuraIcon = nil
+                state.matchedAuraName = nil
             end
         else
             -- Unknown or inactive
@@ -1863,6 +1902,23 @@ end
 -- PLAYER_LOGIN callback, leaving the first bar build with an empty availability
 -- map.  Expose an explicit synchronous refresh so CDM initialization and
 -- equipment rebuilds never depend on event-frame dispatch order.
+-- CDM per-spell "Buff Duration": set of spell IDs (or nil) whose cooldown
+-- rows also show their own buff on the player. Re-evaluates only on change.
+function ns.SetCooldownAuraTracking(set)
+    if set and not next(set) then set = nil end
+    local old = cooldownAuraSpells
+    if old == set then return end
+    if old and set then
+        local same = true
+        for k in pairs(old) do if not set[k] then same = false; break end end
+        if same then for k in pairs(set) do if not old[k] then same = false; break end end end
+        if same then return end
+    end
+    cooldownAuraSpells = set
+    local ok, err = pcall(ReevaluateState)
+    if not ok then ReportCompatibilityError("SetCooldownAuraTracking", err) end
+end
+
 function ns.RefreshCooldownViewerCompatibility()
     local ok, err = xpcall(function()
         UpdateAuraCache(true)

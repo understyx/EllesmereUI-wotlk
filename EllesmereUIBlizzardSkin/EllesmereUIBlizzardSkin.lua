@@ -275,6 +275,7 @@ end
     -- needs to survive a single hover's refresh ticks so an unmounted player
     -- is scanned once, not once per tick. name = false means "scanned, none".
     local _inspectPendingGUID = nil
+    local _inspectPendingUntil = 0
     local _userInspectUntil = 0
     -- GUID the visible GameTooltip was last populated for (set by the Unit
     -- post-call, cleared on hide). Lets the async inspect handler confirm the
@@ -337,6 +338,54 @@ end
 
     -- Expose for inspect sheet to use
     EllesmereUI._inspectCache = _ilvlCache
+
+    -- Inspect the hovered player unless the user's own inspect owns the slot.
+    -- Waits for the cursor to settle so sweeping across a crowd sends nothing:
+    -- every unanswered request delays the result of the next one.
+    local function _queueInspect(guid, unit)
+        if guid == _inspectPendingGUID and GetTime() < _inspectPendingUntil then return end
+        _inspectPendingGUID = guid
+        _inspectPendingUntil = GetTime() + 5
+        C_Timer.After(0.2, function()
+            if _tipShownGUID ~= guid or UnitGUID(unit) ~= guid
+                or (InspectFrame and InspectFrame:IsShown())
+                or GetTime() <= _userInspectUntil or InCombatLockdown()
+                or not (CanInspect(unit) and UnitIsVisible(unit) and CheckInteractDistance(unit, 4)) then
+                if _inspectPendingGUID == guid then _inspectPendingGUID = nil end
+                return
+            end
+            ClearInspectPlayer()
+            _inspectFrame:RegisterEvent("INSPECT_READY")
+            NotifyInspect(unit)
+        end)
+    end
+
+    -- Swap the race on the level line for the spec. Searched bottom-up because
+    -- the guild line sits above the level line and may contain the same words.
+    -- Returns true when the line changed.
+    local function _ttApplySpec(tt, guid, unit, specName)
+        local className, raceName
+        if GetPlayerInfoByGUID then
+            local _
+            className, _, raceName = GetPlayerInfoByGUID(guid)
+        end
+        if unit and not (className and raceName) then
+            className, raceName = UnitClass(unit), UnitRace(unit)
+        end
+        if not className then return false end
+        for i = (tt.NumLines and tt:NumLines() or 0), 2, -1 do
+            local line = _G["GameTooltipTextLeft" .. i]
+            local text = line and line:GetText()
+            if text and text:find(className, 1, true) then
+                local swapped = EllesmereUI.Spec:ReplaceRace(text, raceName, specName)
+                if swapped then
+                    line:SetText(swapped)
+                    return true
+                end
+            end
+        end
+        return false
+    end
 
     -- Resolve who this unit tooltip was populated for. GameTooltip:SetUnit(u)
     -- drives the Unit data pass and stamps u's GUID into data.guid before this
@@ -524,6 +573,15 @@ end
         end
         -- Who the hovered player currently targets (opt-in, default off).
         _ttTargetLine(tt, unit)
+        -- Level line shows the spec once known, the race until then.
+        if db and db.tooltipShowSpec ~= false then
+            local specName = EllesmereUI.Spec:GetPlayerSpecName(guid, classFile)
+            if specName then
+                _ttApplySpec(tt, guid, unit, specName)
+            elseif unit and guid ~= UnitGUID("player") and UnitLevel(unit) >= 10 then
+                _queueInspect(guid, unit)
+            end
+        end
         -- Item Level. Cache is keyed strictly by the authoritative GUID so a
         -- read or write can never land under a different person than is shown.
         if db and db.tooltipItemLevel ~= false then
@@ -541,15 +599,9 @@ end
                         if val and val > 0 then
                             ilvl = math.floor(val)
                             _ilvlCache[guid] = { ilvl = ilvl, time = GetTime() }
+                        else
+                            _queueInspect(guid, unit)
                         end
-                    end
-                    local inspOpen = InspectFrame and InspectFrame:IsShown()
-                    if not ilvl and not inspOpen and GetTime() > _userInspectUntil
-                        and guid ~= _inspectPendingGUID and CanInspect(unit) and not InCombatLockdown() then
-                        _inspectPendingGUID = guid
-                        ClearInspectPlayer()
-                        _inspectFrame:RegisterEvent("INSPECT_READY")
-                        NotifyInspect(unit)
                     end
                 end
             end
@@ -615,6 +667,22 @@ end
         -- to non-unit content. HookScript (never SetScript) keeps the secure
         -- OnHide handler intact.
         _GameTooltip:HookScript("OnHide", function() _tipShownGUID = nil end)
+        -- Inspect answers arrive after the tooltip is up. Only touch it while it
+        -- still shows that player and the cursor is on them: resizing a tooltip
+        -- that is fading out would bring it back.
+        EllesmereUI.Spec:OnInspect(function(guid)
+            if guid == _inspectPendingGUID then _inspectPendingGUID = nil end
+            local db = EllesmereUIDB
+            if _tipShownGUID ~= guid or not _GameTooltip:IsShown()
+                or not db or db.tooltipShowSpec == false then return end
+            local _, unit = _GameTooltip:GetUnit()
+            if not unit or UnitGUID(unit) ~= guid then return end
+            local _, classFile = UnitClass(unit)
+            local specName = EllesmereUI.Spec:GetPlayerSpecName(guid, classFile)
+            if specName and _ttApplySpec(_GameTooltip, guid, unit, specName) then
+                _GameTooltip:Show()
+            end
+        end)
         -- Accent-color the title line for spells/macros (not items or units)
         local function _ttAccentTitle(tt)
             if tt ~= _GameTooltip or IsForbidden(tt) or not _accentEnabled() then return end

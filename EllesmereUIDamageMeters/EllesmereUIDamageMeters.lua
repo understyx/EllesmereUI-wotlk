@@ -1489,6 +1489,9 @@ local ICON_STYLE_ORDER = {
 _G._EDM_IconStyleValues = ICON_STYLE_VALUES
 _G._EDM_IconStyleOrder  = ICON_STYLE_ORDER
 
+-- 3.3.5 has no file-ID textures: SetTexture(number) draws nothing.
+local FALLBACK_SPELL_ICON = "Interface\\Icons\\INV_Sword_04"
+
 local function ZoomCoords(u1, u2, v1, v2, z)
     local du = (u2 - u1) * z
     local dv = (v2 - v1) * z
@@ -1885,10 +1888,12 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
             if i <= count then
                 local ev = reversed[startIdx + i]
                 local spIcon = ev.icon
+                local spID = ev.spellId
                 if not spIcon and spID and spID > 0 then spIcon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spID) end
-                if not spIcon then spIcon = 135274 end
-                b.spellIcon:SetTexture(spIcon); b.spellIcon:Show()
+                if not spIcon then spIcon = FALLBACK_SPELL_ICON end
+                b.spellIcon:SetTexture(spIcon); b.spellIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92); b.spellIcon:Show()
                 b.fill:ClearAllPoints(); b.fill:SetPoint("TOPLEFT", b.spellIcon, "TOPRIGHT", 0, 0); b.fill:SetPoint("BOTTOMRIGHT", b.row, "BOTTOMRIGHT", 0, 0)
+                b._lastHasIcon = nil
                 local curHP = ev.currentHP or 0
                 local hpPct = maxHP > 0 and (curHP / maxHP) or 0
                 hpPct = math.min(1, math.max(0, hpPct))
@@ -1949,7 +1954,7 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                 local p = players[i]
                 -- Use spec icon if available, else class atlas
                 local specIcon = p.specIcon
-                if specIcon and type(specIcon) == "number" and specIcon ~= 0 then
+                if specIcon and specIcon ~= 0 and specIcon ~= "" then
                     b.spellIcon:SetTexture(specIcon)
                     b.spellIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                     b.spellIcon:Show()
@@ -1965,6 +1970,7 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                 else
                     b.fill:ClearAllPoints(); b.fill:SetAllPoints(b.row)
                 end
+                b._lastHasIcon = nil
                 ApplyBarTexture(b.fill, texPath, texKey); b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(p.total)
                 local cc = p.class and RAID_CLASS_COLORS[p.class] and EUI.GetClassColor(p.class)
                 if cc then b.fill:SetStatusBarColor(cc.r, cc.g, cc.b)
@@ -2021,7 +2027,10 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                     b.spellIcon:SetTexture(spIcon); b.spellIcon:Show()
                 end
             end
-            if not hasIcon then b.spellIcon:Hide() end
+            -- Rows are pooled with the Enemy Damage Taken view, which leaves
+            -- class-atlas coords on the texture.
+            if hasIcon then b.spellIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            else b.spellIcon:Hide() end
             -- Only re-anchor fill when icon state changes
             if hasIcon ~= b._lastHasIcon then
                 b._lastHasIcon = hasIcon
@@ -3867,10 +3876,12 @@ local function CreateDMWindow(winIdx)
 
                     -- Per-tick content: only for visible bars
                     if i >= visFirst and i <= visLast then
-                        -- Icon: only when class changes
+                        -- Icon: only when class or spec changes. Bars are pooled by
+                        -- rank, so two players of one class can swap rows.
                         local classFile = src.classFilename
-                        if classFile ~= bar._cachedClass then
+                        if classFile ~= bar._cachedClass or src.specIconID ~= bar._cachedSpecIcon then
                             bar._cachedClass = classFile
+                            bar._cachedSpecIcon = src.specIconID
                             local iconOffset = showIcon and ResolveIcon(src, bar.classIcon, barH) or 0
                             if not showIcon then bar.classIcon:Hide() end
                             if bar._iconBorderFrame then if bar.classIcon:IsShown() then bar._iconBorderFrame:Show() else bar._iconBorderFrame:Hide() end end
@@ -4082,14 +4093,14 @@ local function CreateDMWindow(winIdx)
                     bar.row:SetPoint("TOPLEFT", W.srcContent, "TOPLEFT", 0, -((i-1) * stride))
                     bar.row:SetPoint("TOPRIGHT", W.srcContent, "TOPRIGHT", 0, -((i-1) * stride))
                     bar.row:SetHeight(barH)
-                    -- Spell icon (135274 = melee attack fallback)
+                    -- Spell icon (melee attack fallback)
                     local iconOffset = 0
                     local spID = ev.spellId
                     local spIcon
                     if spID and spID > 0 then
                         spIcon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spID)
                     end
-                    if not spIcon then spIcon = 135274 end
+                    if not spIcon then spIcon = FALLBACK_SPELL_ICON end
                     local _cz = DB().classIconZoom or 0.06
                     bar.classIcon:SetTexture(spIcon); bar.classIcon:SetTexCoord(_cz, 1 - _cz, _cz, 1 - _cz); bar.classIcon:SetSize(barH, barH); bar.classIcon:Show(); iconOffset = barH
                     bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)

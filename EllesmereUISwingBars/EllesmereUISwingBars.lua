@@ -60,6 +60,7 @@ local defaults = {
         barSpacing      = 2,
         barTexture      = "blizzard",
         showLabels      = true,
+        showTimer       = true,
         fontSize        = 10,
         showBorder      = true,
         hunterMeleeDoesNotResetRanged = true,
@@ -173,6 +174,9 @@ local function CreateBar(id)
     bar.border = EllesmereUI.MakeBorder(bar, 0, 0, 0, 1)
     bar.text = EllesmereUI.MakeFont(bar, 10, nil, 1, 1, 1, 0.95)
     bar.text:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    bar.timerText = EllesmereUI.MakeFont(bar, 10, nil, 1, 1, 1, 0.95)
+    bar.timerText:SetPoint("RIGHT", bar, "RIGHT", -3, 0)
+    bar.timerText:SetJustifyH("RIGHT")
 
     bars[id] = bar
     return bar
@@ -208,6 +212,25 @@ local function SetBarStyle(bar, label, color)
     bar.text:SetFont(font, p.fontSize, outline)
     bar.text:SetText(EllesmereUI.L(label))
     if p.showLabels then bar.text:Show() else bar.text:Hide() end
+    bar.timerText:SetFont(font, p.fontSize, outline)
+    bar.timerText:SetText("")
+    bar._timerShown = nil
+    if p.showTimer ~= false then bar.timerText:Show() else bar.timerText:Hide() end
+end
+
+-- Remaining swing time, rewritten only when the shown tenth changes so the
+-- per-frame driver does not re-layout the FontString every frame.
+local function UpdateTimerText(bar, remaining)
+    local fs = bar.timerText
+    if not fs then return end
+    local tenths = remaining and remaining > 0 and math.floor(remaining * 10 + 0.5) or nil
+    if bar._timerShown == tenths then return end
+    bar._timerShown = tenths
+    if tenths then
+        fs:SetFormattedText("%.1f", tenths / 10)
+    else
+        fs:SetText("")
+    end
 end
 
 local function ResetAnimation(bar)
@@ -223,6 +246,7 @@ local function ResetAnimation(bar)
     bar.duration = nil
     bar.lastTick = nil
     bar:SetValue(0)
+    UpdateTimerText(bar, nil)
 end
 
 local function ResetTimingState()
@@ -318,6 +342,7 @@ local function BeginSwing(bar, speed, startTime)
     bar.paused = false
     local progress = ClampProgress((now - bar.startTime) / speed)
     bar:SetValue(progress)
+    UpdateTimerText(bar, (1 - progress) * speed)
     bar.isAnimating = progress < 1
     if bar.isAnimating then container:SetScript("OnUpdate", OnUpdate) end
 end
@@ -337,6 +362,7 @@ OnUpdate = function()
         elseif bar.isAnimating and not bar.paused then
             local progress = ClampProgress((now - bar.startTime) / bar.duration)
             bar:SetValue(progress)
+            UpdateTimerText(bar, (1 - progress) * bar.duration)
             if progress >= 1 then bar.isAnimating = false end
         end
     end
@@ -435,6 +461,7 @@ local function FreezeBar(bar, remaining)
     bar.isAnimating = true
     if bar.duration and bar.duration > 0 then
         bar:SetValue(ClampProgress(1 - remaining / bar.duration))
+        UpdateTimerText(bar, remaining)
     end
 end
 
@@ -618,6 +645,7 @@ function ESB:UNIT_ATTACK_SPEED(_, unit)
         if activeBars.MH then
             activeBars.MH.duration = newMain
             activeBars.MH:SetValue(ClampProgress(1 - pausedSwingMain / newMain))
+            UpdateTimerText(activeBars.MH, pausedSwingMain)
         end
     else
         RescaleActiveSwing("MH", mainSpeed, newMain)
@@ -627,6 +655,7 @@ function ESB:UNIT_ATTACK_SPEED(_, unit)
         if activeBars.OH then
             activeBars.OH.duration = newOff
             activeBars.OH:SetValue(ClampProgress(1 - pausedSwingOff / newOff))
+            UpdateTimerText(activeBars.OH, pausedSwingOff)
         end
     else
         RescaleActiveSwing("OH", offSpeed, newOff)
@@ -667,6 +696,7 @@ local function ApplyParryHaste()
     if pausedSwingMain then
         pausedSwingMain = timeLeft - offset
         bar:SetValue(ClampProgress(1 - pausedSwingMain / duration))
+        UpdateTimerText(bar, pausedSwingMain)
     else
         plannedSwingMain = plannedSwingMain - offset
         DisplaySwing("MH", duration, plannedSwingMain - duration, now, true)

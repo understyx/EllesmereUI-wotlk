@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Lightweight quality of life tools and enhancements.
 ## Author: Ellesmere
-## Version: 8.6.4-wotlk.20261102
+## Version: 8.6.4-wotlk.20261204
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIQoLDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -15,6 +15,7 @@ EllesmereUIQoL_BuffRemoval.lua
 EllesmereUIQoL_Cursor.lua
 EllesmereUIQoL_Bloodlust.lua
 EllesmereUIQoL_PaladinAuras.lua
+EllesmereUIQoL_FocusBuffs.lua
 EllesmereUIQoL_AutoLogging.lua
 EllesmereUIQoL_Keys.lua
 EllesmereUIQoL_TeleportPrompt.lua
@@ -27,6 +28,7 @@ EUI_QoL_BuffRemoval_Options.lua
 EUI_QoL_Cursor_Options.lua
 EUI_QoL_Bloodlust_Options.lua
 EUI_QoL_PaladinAuras_Options.lua
+EUI_QoL_FocusBuffs_Options.lua
 EUI_QoL_AutoLogging_Options.lua
 EUI_QoL_Shifter_Options.lua
 EUI_QoL_MovementAlert_Options.lua

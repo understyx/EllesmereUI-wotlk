@@ -458,7 +458,13 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 module = "Quality of Life",
                 title  = "Paladin Auras",
                 desc   = "See which aura each Paladin is running",
-                nav    = { module = "EllesmereUIQoL", page = "Paladin Auras" },
+                nav    = { module = "EllesmereUIQoL", page = "Group Auras" },
+            },
+            {
+                module = "Quality of Life",
+                title  = "Focus Buffs",
+                desc   = "Line up Power Infusion or Hysteria with your focus's cooldowns and trinket procs",
+                nav    = { module = "EllesmereUIQoL", page = "Group Auras" },
             },
             {
                 module = "Quality of Life",
@@ -495,6 +501,18 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 title  = "Active and Missing Visibility",
                 desc   = "Show aura icons only while up, or only while missing",
                 nav    = { module = "EllesmereUICooldownManager", page = "CDM Bars" },
+            },
+            {
+                module = "Cooldown Manager",
+                title  = "Buff Duration on Cooldowns",
+                desc   = "Show your buff's time left in green, then the cooldown",
+                nav    = { module = "EllesmereUICooldownManager", page = "CDM Bars" },
+            },
+            {
+                module = "Unit Frames",
+                title  = "Player Buffs and Debuffs Layout",
+                desc   = "Rows, spacing, growth, sorting and separate movers",
+                nav    = { module = "EllesmereUIUnitFrames", page = "Blizzard Aura Frames" },
             },
             {
                 module = "Resource Bars",

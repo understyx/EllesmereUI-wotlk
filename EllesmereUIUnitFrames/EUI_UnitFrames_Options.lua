@@ -15571,6 +15571,78 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function(v) PASet("noBorderDebuffs", v) end }
         );  y = y - h
 
+        -- Layout: EUI anchors the Blizzard buttons into its own holders
+        -- (movable separately in Unlock Mode: Buffs, Debuffs, Weapon Enchants).
+        _, h = W:Spacer(parent, y, 20);  y = y - h
+        _, h = W:SectionHeader(parent, "LAYOUT", y);  y = y - h
+
+        _, h = W:DualRow(parent, y,
+            { type = "slider", text = "Buffs per Row", min = 1, max = 32, step = 1,
+              getValue = function() return PAGet("buffsPerRow") or 8 end,
+              setValue = function(v) PASet("buffsPerRow", v) end },
+            { type = "slider", text = "Debuffs per Row", min = 1, max = 16, step = 1,
+              getValue = function() return PAGet("debuffsPerRow") or 8 end,
+              setValue = function(v) PASet("debuffsPerRow", v) end }
+        );  y = y - h
+
+        _, h = W:DualRow(parent, y,
+            { type = "slider", text = "Horizontal Spacing", min = 0, max = 30, step = 1,
+              getValue = function() return PAGet("spacingX") or 5 end,
+              setValue = function(v) PASet("spacingX", v) end },
+            { type = "slider", text = "Vertical Spacing", min = 0, max = 40, step = 1,
+              tooltip = "Room between rows. The duration text sits below each icon, so keep this above the text size to avoid overlap.",
+              getValue = function() return PAGet("spacingY") or 15 end,
+              setValue = function(v) PASet("spacingY", v) end }
+        );  y = y - h
+
+        _, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Horizontal Growth",
+              values = { left = "Left", right = "Right" }, order = { "left", "right" },
+              getValue = function() return PAGet("growthX") or "left" end,
+              setValue = function(v) PASet("growthX", v) end },
+            { type = "dropdown", text = "Vertical Growth",
+              values = { down = "Down", up = "Up" }, order = { "down", "up" },
+              getValue = function() return PAGet("growthY") or "down" end,
+              setValue = function(v) PASet("growthY", v) end }
+        );  y = y - h
+
+        _, h = W:Spacer(parent, y, 20);  y = y - h
+        _, h = W:SectionHeader(parent, "SORTING & FILTERING", y);  y = y - h
+
+        _, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Sort By",
+              values = {
+                  index    = "Blizzard Order",
+                  timeDesc = "Time Left (Longest First)",
+                  timeAsc  = "Time Left (Shortest First)",
+                  name     = "Name",
+              },
+              order = { "index", "timeDesc", "timeAsc", "name" },
+              getValue = function() return PAGet("sortMethod") or "index" end,
+              setValue = function(v) PASet("sortMethod", v) end },
+            { type = "toggle", text = "Your Buffs First",
+              tooltip = "Buffs you (or your pet) cast are shown before buffs from others.",
+              getValue = function() return PAGet("ownFirst") or false end,
+              setValue = function(v) PASet("ownFirst", v) end }
+        );  y = y - h
+
+        _, h = W:DualRow(parent, y,
+            { type = "slider", text = "Max Buffs", min = 1, max = 32, step = 1,
+              getValue = function() return PAGet("maxBuffs") or 32 end,
+              setValue = function(v) PASet("maxBuffs", v) end },
+            { type = "slider", text = "Max Debuffs", min = 1, max = 16, step = 1,
+              getValue = function() return PAGet("maxDebuffs") or 16 end,
+              setValue = function(v) PASet("maxDebuffs", v) end }
+        );  y = y - h
+
+        _, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Hide Permanent Buffs",
+              tooltip = "Hides buffs without a duration (auras, stances, mounts, Trueshot Aura, ...). Right-click cancelling and tooltips still work on the icons that remain.",
+              getValue = function() return PAGet("hidePermanent") or false end,
+              setValue = function(v) PASet("hidePermanent", v) end },
+            nil
+        );  y = y - h
+
         end -- PAGet("enabled") section gate
 
         -----------------------------------------------------------------------

@@ -240,15 +240,141 @@ end
 -------------------------------------------------------------------------------
 --  Full refresh (called on setting change or UNIT_AURA)
 -------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
+--  3.3.5 aura buttons
+--
+--  Wrath has no BuffFrame.auraFrames / btn.Icon / btn.Duration: buttons are
+--  globals named BuffButtonN / DebuffButtonN / TempEnchantN with their pieces
+--  as named regions (BuffButton1Icon, BuffButton1Duration, ...). Blizzard
+--  creates them lazily in AuraButton_Update, which is hooked below.
+-------------------------------------------------------------------------------
+local function SkinWotlkAuraButton(btn, isDebuff)
+    if not btn then return end
+    local cfg = PA()
+    if not (cfg and cfg.enabled) then return end
+    local ffd = GetFFD(btn)
+    if not ffd then return end
+    if ffd._paSkinned == skinGen and ffd._paSkinDebuff == isDebuff then return end
+
+    local name = btn:GetName()
+    local iconTex = name and _G[name .. "Icon"]
+    if iconTex and iconTex.SetTexCoord then
+        local z
+        if isDebuff then z = cfg.debuffIconZoom else z = cfg.buffIconZoom end
+        z = z or ICON_ZOOM
+        iconTex:SetTexCoord(z, 1 - z, z, 1 - z)
+    end
+
+    -- Debuff type border (DebuffButtonNBorder) / weapon enchant border.
+    local nativeBorder = name and _G[name .. "Border"]
+    if nativeBorder and nativeBorder.SetAlpha then
+        nativeBorder:SetAlpha((isDebuff and cfg.noBorderDebuffs) and 1 or 0)
+    end
+
+    local fontPath = EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("unitFrames") or STANDARD_TEXT_FONT
+    local durFS = name and _G[name .. "Duration"]
+    if durFS and durFS.SetFont then
+        if cfg.showText ~= false then
+            local outline = EllesmereUI.GetFontOutlineFlag and EllesmereUI.GetFontOutlineFlag("unitFrames") or "OUTLINE"
+            if EllesmereUI.PrimeFontShadow then EllesmereUI.PrimeFontShadow(durFS, outline == "") end
+            durFS:SetFont(fontPath, cfg.textSize or 11, outline)
+            durFS:SetAlpha(1)
+        else
+            -- Blizzard recolors the text on every tick; alpha survives that.
+            durFS:SetAlpha(0)
+        end
+    end
+    local countFS = name and _G[name .. "Count"]
+    if countFS and countFS.SetFont then
+        EllesmereUI.ApplyIconTextFont(countFS, fontPath, cfg.textSize or 11, "unitFrames")
+    end
+
+    local anchorFrame = iconTex or btn
+    local bs = cfg.borderSize or 1
+    local skipBorder = isDebuff and cfg.noBorderDebuffs
+    local border = ffd._paBorder
+    if not border then
+        border = EllesmereUI.SafeCreateFrame("Frame", nil, btn)
+        border:EnableMouse(false)
+        ffd._paBorder = border
+    end
+    border:SetFrameLevel(cfg.borderBehind and math.max(0, btn:GetFrameLevel() - 1) or (btn:GetFrameLevel() + 10))
+    border:ClearAllPoints()
+    border:SetAllPoints(anchorFrame)
+    EllesmereUI.ApplyBorderStyle(border,
+        (bs > 0 and not skipBorder) and bs or 0,
+        cfg.borderR or 0, cfg.borderG or 0, cfg.borderB or 0, cfg.borderA or 1,
+        cfg.borderTexture or "solid",
+        cfg.borderTextureOffset, cfg.borderTextureOffsetY,
+        cfg.borderTextureShiftX, cfg.borderTextureShiftY,
+        "unitframes", bs)
+
+    ffd._paSkinned = skinGen
+    ffd._paSkinDebuff = isDebuff
+end
+
+local function SkinWotlkButtons(prefix, maxCount, isDebuff)
+    for i = 1, maxCount do
+        local btn = _G[prefix .. i]
+        if btn then SkinWotlkAuraButton(btn, isDebuff) end
+    end
+end
+
+local wotlkHooked = false
+local function EnsureWotlkHooks()
+    if wotlkHooked then return end
+    wotlkHooked = true
+    if type(AuraButton_Update) == "function" then
+        hooksecurefunc("AuraButton_Update", function(buttonName, index)
+            local cfg = PA()
+            if not (cfg and cfg.enabled) then return end
+            SkinWotlkAuraButton(_G[buttonName .. index], buttonName == "DebuffButton")
+        end)
+    end
+    if type(AuraButton_UpdateDuration) == "function" then
+        hooksecurefunc("AuraButton_UpdateDuration", function(auraButton, timeLeft)
+            local cfg = PA()
+            if not (cfg and cfg.enabled) then return end
+            local style = cfg.durationFormat
+            if not style or style == "blizzard" then return end
+            if type(timeLeft) ~= "number" or timeLeft <= 0 then return end
+            local name = auraButton and auraButton:GetName()
+            local durFS = name and _G[name .. "Duration"]
+            if durFS and durFS:IsShown() then
+                durFS:SetText(FormatCompactDuration(timeLeft, style))
+            end
+        end)
+    end
+end
+
 local function RefreshAll()
     local cfg = PA()
     if not (cfg and cfg.enabled) then return end
     -- Once per refresh, not once per button.
     NoteConfig(cfg)
-    SkinAllButtons(BuffFrame, false)
-    SkinAllButtons(DebuffFrame, true)
+    if BuffFrame and BuffFrame.auraFrames then
+        SkinAllButtons(BuffFrame, false)
+        SkinAllButtons(DebuffFrame, true)
+        return
+    end
+    EnsureWotlkHooks()
+    SkinWotlkButtons("BuffButton", BUFF_MAX_DISPLAY or 32, false)
+    SkinWotlkButtons("DebuffButton", DEBUFF_MAX_DISPLAY or 16, true)
+    SkinWotlkButtons("TempEnchant", 2, false)
+    -- Layout (size, grid, sort, filter, holder positions) lives below.
+    if ns.PALayoutAll then ns.PALayoutAll() end
 end
 ns.RefreshPlayerAuras = RefreshAll
+
+-- 3.3.5: nothing else drives the first skin pass, so run one at login.
+do
+    local paLogin = EllesmereUI.SafeCreateFrame("Frame")
+    paLogin:RegisterEvent("PLAYER_ENTERING_WORLD")
+    paLogin:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        RefreshAll()
+    end)
+end
 
 -- UpdateGridLayout can fire several times within one frame; each fire used to
 -- queue its own full refresh. Coalesced to one pass per tick. Named rather than
@@ -267,277 +393,385 @@ local function RequestRefresh()
 end
 
 -------------------------------------------------------------------------------
---  Unlock Mode positioning
+--  Layout + Unlock Mode (3.3.5)
 --
---  BuffFrame and DebuffFrame are Blizzard Edit Mode systems, so layout changes
---  may reapply their system anchors. Once the user saves an EUI position we
---  restore it after those passes. All writes from Blizzard hooks are deferred
---  out of Blizzard's call stack, and protected frames wait for combat to end.
+--  Wrath's BuffFrame has no Edit Mode system and no separate DebuffFrame:
+--  FrameXML anchors every BuffButtonN / DebuffButtonN / TempEnchantN itself
+--  (BuffFrame_UpdateAllBuffAnchors, DebuffButton_UpdateAnchors, the
+--  TemporaryEnchantFrame XML). With "Enable Styled Buffs & Debuffs" on, EUI
+--  re-anchors those buttons into three holder frames it owns (Buffs, Debuffs,
+--  Weapon Enchants), each with its own Unlock Mode mover.
+--
+--  Blizzard keeps creating, filling and parenting the buttons; EUI only
+--  re-anchors, resizes and hides them AFTER Blizzard's pass (post-hooks).
+--  A button's ID (its UnitAura index) is never changed, so right-click cancel
+--  (CancelUnitBuff(unit, self:GetID(), filter)) and tooltips stay correct no
+--  matter how the icons are sorted. No Blizzard-read button field is written,
+--  so the secure duration path (securecall AuraButton_UpdateDuration) stays
+--  untainted.
 -------------------------------------------------------------------------------
-local AURA_UNLOCK = {
-    buffs = {
-        key = "EUF_PlayerBuffs",
-        label = "Buffs",
-        posKey = "buffUnlockPos",
-        fallbackW = 240,
-        fallbackH = 72,
-        frame = function() return _G.BuffFrame end,
-    },
-    debuffs = {
-        key = "EUF_PlayerDebuffs",
-        label = "Debuffs",
-        posKey = "debuffUnlockPos",
-        fallbackW = 200,
-        fallbackH = 40,
-        frame = function() return _G.DebuffFrame end,
-    },
+-- Blizzard's XML anchors: ConsolidatedBuffs (rightmost, also where weapon
+-- enchants start and where debuffs align) and BuffFrame (first buff when
+-- there is neither a consolidated icon nor an enchant).
+local PA_RIGHT_X, PA_BUFF_X, PA_DEFAULT_Y = -180, -205, -13
+local BLIZZ_ICON = 30                           -- AuraButtonTemplate size
+
+-- The "enchants" holder also carries the consolidated-buffs icon, which
+-- Blizzard draws to the right of the weapon enchants.
+local HOLDER_DEFS = {
+    enchants = { key = "EUF_PlayerEnchants", label = "Weapon Enchants", posKey = "enchantUnlockPos", order = 442 },
+    buffs    = { key = "EUF_PlayerBuffs",    label = "Buffs",           posKey = "buffUnlockPos",    order = 440 },
+    debuffs  = { key = "EUF_PlayerDebuffs",  label = "Debuffs",         posKey = "debuffUnlockPos",  order = 441 },
 }
+local holders = {}
 
-local auraDefaultPoints = {}
-local auraDefaultFrames = {}
-local auraHookedFrames = setmetatable({}, { __mode = "k" })
-local auraPositionApplying = {}
-local auraPositionQueued = {}
-local auraCombatPending = {}
-local auraCombatFrame
+-- Locked for the session on first read: the enable toggle asks for a reload,
+-- and switching layouts mid-session (reload "Later") would leave Blizzard's
+-- enchant anchors pointing at EUI holders.
+local sessionEnabled
+local function LayoutEnabled()
+    if sessionEnabled == nil then
+        local cfg = PA()
+        if not cfg then return false end
+        sessionEnabled = (cfg.enabled and not (BuffFrame and BuffFrame.auraFrames)) and true or false
+    end
+    return sessionEnabled
+end
 
-local function AuraSavedPosition(def)
+local function Holder(kind)
+    local h = holders[kind]
+    if not h then
+        h = EllesmereUI.SafeCreateFrame("Frame", "EllesmereUIPlayer" .. HOLDER_DEFS[kind].label:gsub(" ", "") .. "Holder", UIParent)
+        h:SetSize(BLIZZ_ICON, BLIZZ_ICON)
+        h:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", PA_RIGHT_X, PA_DEFAULT_Y)
+        h._contentW, h._contentH = 0, 0
+        holders[kind] = h
+    end
+    return h
+end
+
+-- Icons start at this corner of their holder and grow away from it.
+local function OriginPoint(cfg)
+    local v = (cfg.growthY == "up") and "BOTTOM" or "TOP"
+    local hz = (cfg.growthX == "right") and "LEFT" or "RIGHT"
+    return v .. hz, v, hz
+end
+
+local function ResizeAuraButton(btn, size)
+    btn:SetSize(size, size)
+    local name = btn:GetName()
+    local border = name and _G[name .. "Border"]
+    -- Debuff (33x32) and weapon-enchant (32x32) overlays are fixed-size art
+    -- around a 30px icon; keep their proportions at any icon size.
+    if border and border.SetSize then
+        local s = size / BLIZZ_ICON
+        border:SetSize((name:find("^DebuffButton") and 33 or 32) * s, 32 * s)
+    end
+end
+
+-- Place `count` buttons from `list` into `holder`; returns content w, h.
+local function PlaceGrid(holder, list, count, cfg, perRow)
+    local size = cfg.iconSize or 32
+    local spX = cfg.spacingX or 5
+    local spY = cfg.spacingY or 15
+    local origin = OriginPoint(cfg)
+    local dirX = (cfg.growthX == "right") and 1 or -1
+    local dirY = (cfg.growthY == "up") and 1 or -1
+    perRow = math.max(1, perRow or 8)
+    for k = 1, count do
+        local btn = list[k]
+        local col = (k - 1) % perRow
+        local row = math.floor((k - 1) / perRow)
+        ResizeAuraButton(btn, size)
+        btn:ClearAllPoints()
+        btn:SetPoint(origin, holder, origin, dirX * col * (size + spX), dirY * row * (size + spY))
+    end
+    if count == 0 then return 0, 0 end
+    local cols = math.min(count, perRow)
+    local rows = math.ceil(count / perRow)
+    return cols * size + (cols - 1) * spX, rows * size + (rows - 1) * spY
+end
+
+-- Sorting -------------------------------------------------------------------
+local entryPool, entryCount = {}, 0
+local sortList, placeList = {}, {}
+local sortCfg, sortNow, sortIsBuff
+
+local function AcquireEntry()
+    entryCount = entryCount + 1
+    local e = entryPool[entryCount]
+    if not e then e = {}; entryPool[entryCount] = e end
+    return e
+end
+
+local function Remaining(e)
+    if not e.dur or e.dur <= 0 or not e.exp or e.exp <= 0 then return math.huge end
+    return e.exp - sortNow
+end
+
+local function CompareEntries(a, b)
+    -- "Your Buffs First" is a buff option; debuffs ignore it.
+    if sortIsBuff and sortCfg.ownFirst and a.own ~= b.own then return a.own end
+    local m = sortCfg.sortMethod
+    if m == "timeDesc" or m == "timeAsc" then
+        local ra, rb = Remaining(a), Remaining(b)
+        if ra ~= rb then
+            if m == "timeDesc" then return ra > rb end
+            -- Shortest first; permanent (infinite) auras go last.
+            return ra < rb
+        end
+    elseif m == "name" then
+        if a.name ~= b.name then return (a.name or "") < (b.name or "") end
+    end
+    return a.idx < b.idx
+end
+
+local OWN_CASTERS = { player = true, pet = true, vehicle = true }
+
+-- Collect, sort, filter and cap one aura family; returns placeList count.
+local function BuildAuraList(prefix, maxIndex, filter, cfg, isBuff)
+    local unit = (PlayerFrame and PlayerFrame.unit) or "player"
+    wipe(sortList); wipe(placeList)
+    entryCount = 0
+    for i = 1, maxIndex do
+        local btn = _G[prefix .. i]
+        local name, _, _, _, _, duration, expirationTime, caster = UnitAura(unit, i, filter)
+        if not name then break end
+        if btn and not btn.consolidated then
+            if isBuff and cfg.hidePermanent and (not duration or duration <= 0) then
+                btn:Hide()
+            else
+                local e = AcquireEntry()
+                e.btn, e.idx, e.name = btn, i, name
+                e.dur, e.exp = duration, expirationTime
+                e.own = (caster and OWN_CASTERS[caster]) and true or false
+                sortList[#sortList + 1] = e
+            end
+        end
+    end
+    if (cfg.sortMethod and cfg.sortMethod ~= "index") or (isBuff and cfg.ownFirst) then
+        sortCfg, sortNow, sortIsBuff = cfg, GetTime(), isBuff
+        table.sort(sortList, CompareEntries)
+    end
+    local cap = isBuff and (cfg.maxBuffs or 32) or (cfg.maxDebuffs or 16)
+    local n = 0
+    for k = 1, #sortList do
+        local btn = sortList[k].btn
+        if k <= cap then
+            n = n + 1
+            placeList[n] = btn
+            btn:Show()
+        else
+            btn:Hide()
+        end
+    end
+    return n
+end
+
+-- Holder positions ------------------------------------------------------------
+local function SavedPos(kind)
     local cfg = PA()
-    return cfg and cfg[def.posKey]
+    return cfg and cfg[HOLDER_DEFS[kind].posKey]
 end
 
-local function CaptureAuraDefault(kind, force)
-    local def = AURA_UNLOCK[kind]
-    local frame = def and def.frame()
-    if not frame then return end
-    if not force and auraDefaultFrames[kind] == frame and auraDefaultPoints[kind] then return end
-
-    local points = {}
-    local count = frame:GetNumPoints() or 0
-    for i = 1, count do
-        local point, relativeTo, relativePoint, x, y = frame:GetPoint(i)
-        if point then
-            points[#points + 1] = {
-                point = point,
-                relativeTo = relativeTo,
-                relativePoint = relativePoint or point,
-                x = x or 0,
-                y = y or 0,
-            }
-        end
-    end
-    if #points > 0 then
-        auraDefaultFrames[kind] = frame
-        auraDefaultPoints[kind] = points
-    end
+-- Default placement pins the holder's growth-origin corner (like saved
+-- positions do), so icons never slide as the holder grows. (xTR, yTR) is the
+-- top-right corner of the first icon, relative to UIParent's TOPRIGHT.
+local function SetDefaultOrigin(h, cfg, xTR, yTR)
+    local origin, v, hz = OriginPoint(cfg)
+    local size = cfg.iconSize or 32
+    local x = (hz == "LEFT") and (xTR - size) or xTR
+    local y = (v == "BOTTOM") and (yTR - size) or yTR
+    h:SetPoint(origin, UIParent, "TOPRIGHT", x, y)
 end
 
-local function RestoreAuraDefault(kind)
-    local def = AURA_UNLOCK[kind]
-    local frame = def and def.frame()
-    local points = auraDefaultPoints[kind]
-    if not (frame and points and #points > 0) then return end
-    if InCombatLockdown() and frame:IsProtected() then
-        auraCombatPending[kind] = "restore"
-        if auraCombatFrame then auraCombatFrame:RegisterEvent("PLAYER_REGEN_ENABLED") end
+local function PositionHolder(kind, cfg)
+    local h = Holder(kind)
+    local pos = SavedPos(kind)
+    h:ClearAllPoints()
+    if pos and pos.point then
+        h:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
         return
     end
-
-    auraPositionApplying[kind] = true
-    pcall(function()
-        frame:ClearAllPoints()
-        for _, pos in ipairs(points) do
-            frame:SetPoint(pos.point, pos.relativeTo, pos.relativePoint, pos.x, pos.y)
+    local spX, spY = cfg.spacingX or 5, cfg.spacingY or 15
+    local origin, v, hz = OriginPoint(cfg)
+    local dirX = (cfg.growthX == "right") and 1 or -1
+    -- Defaults mirror Blizzard: consolidated icon + weapon enchants at the
+    -- right edge, buffs continuing past them, debuffs below the buff rows.
+    if kind == "enchants" then
+        SetDefaultOrigin(h, cfg, PA_RIGHT_X, PA_DEFAULT_Y)
+    elseif kind == "buffs" then
+        local ench = Holder("enchants")
+        if SavedPos("enchants") or ench._contentW > 0 then
+            if ench._contentW > 0 then
+                local farH = (hz == "LEFT") and "RIGHT" or "LEFT"
+                h:SetPoint(origin, ench, v .. farH, dirX * spX, 0)
+            else
+                h:SetPoint(origin, ench, origin, 0, 0)
+            end
+        else
+            SetDefaultOrigin(h, cfg, PA_BUFF_X, PA_DEFAULT_Y)
         end
-    end)
-    auraPositionApplying[kind] = nil
-end
-
-local function ApplyAuraPosition(kind)
-    local def = AURA_UNLOCK[kind]
-    local frame = def and def.frame()
-    local pos = def and AuraSavedPosition(def)
-    if not (frame and pos and pos.point) then return end
-    if InCombatLockdown() and frame:IsProtected() then
-        auraCombatPending[kind] = "apply"
-        if auraCombatFrame then auraCombatFrame:RegisterEvent("PLAYER_REGEN_ENABLED") end
-        return
-    end
-
-    auraPositionApplying[kind] = true
-    pcall(function()
-        frame:ClearAllPoints()
-        frame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
-    end)
-    auraPositionApplying[kind] = nil
-end
-
-local function QueueAuraPosition(kind)
-    if auraPositionQueued[kind] then return end
-    auraPositionQueued[kind] = true
-    C_Timer.After(0, function()
-        auraPositionQueued[kind] = nil
-        if AuraSavedPosition(AURA_UNLOCK[kind]) then ApplyAuraPosition(kind) end
-    end)
-end
-
-local function LiveAuraCenter(def)
-    local frame = def.frame()
-    if not frame then return nil end
-    local left, right = frame:GetLeft(), frame:GetRight()
-    local top, bottom = frame:GetTop(), frame:GetBottom()
-    if not (left and right and top and bottom) then return nil end
-    local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    return {
-        point = "CENTER",
-        relPoint = "CENTER",
-        x = (left + right) * 0.5 * scale - UIParent:GetWidth() * 0.5,
-        y = (top + bottom) * 0.5 * scale - UIParent:GetHeight() * 0.5,
-    }
-end
-
-local function LiveAuraTopRight(def, centerX, centerY)
-    local frame = def.frame()
-    if frame then
-        local right, top = frame:GetRight(), frame:GetTop()
-        if right and top then
-            local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-            return {
-                point = "TOPRIGHT",
-                relPoint = "CENTER",
-                x = right * scale - UIParent:GetWidth() * 0.5,
-                y = top * scale - UIParent:GetHeight() * 0.5,
-            }
+    else -- debuffs
+        local buffs = Holder("buffs")
+        if SavedPos("buffs") then
+            if v == "TOP" then
+                h:SetPoint(origin, buffs, "BOTTOM" .. hz, 0, -spY)
+            else
+                h:SetPoint(origin, buffs, "TOP" .. hz, 0, spY)
+            end
+        else
+            local aboveH = math.max(Holder("enchants")._contentH, buffs._contentH)
+            SetDefaultOrigin(h, cfg, PA_RIGHT_X, PA_DEFAULT_Y - (aboveH > 0 and (aboveH + spY) or 0))
         end
     end
-
-    -- Bounds can be unavailable for a hidden, not-yet-laid-out frame. The
-    -- unlock system has already converted the drop to center coordinates, so
-    -- derive the same fixed corner from the authoritative fallback footprint.
-    return {
-        point = "TOPRIGHT",
-        relPoint = "CENTER",
-        x = (centerX or 0) + def.fallbackW * 0.5,
-        y = (centerY or 0) + def.fallbackH * 0.5,
-    }
 end
 
-local function EnsureAuraPositionHooks(kind)
-    local def = AURA_UNLOCK[kind]
-    local frame = def and def.frame()
-    if not frame then return end
-    CaptureAuraDefault(kind)
-    if auraHookedFrames[frame] then return end
-    auraHookedFrames[frame] = true
+local function FinishHolder(h, w, hgt, cfg)
+    h._contentW, h._contentH = w, hgt
+    local size = cfg.iconSize or 32
+    -- Keep a one-icon footprint while empty so the Unlock Mode mover and
+    -- anything chained to this holder stay put.
+    h:SetSize(math.max(w, size), math.max(hgt, size))
+end
 
-    local function BlizzardMovedAuraFrame()
-        if auraPositionApplying[kind] or EllesmereUI._unlockActive then return end
-        if AuraSavedPosition(def) then QueueAuraPosition(kind) end
+local enchantList = {}
+local function LayoutEnchants(cfg)
+    wipe(enchantList)
+    -- Consolidated-buffs icon (CVar consolidateBuffs) is rightmost, as in
+    -- Blizzard's layout.
+    local cons = _G.ConsolidatedBuffs
+    if cons and cons:IsShown() then enchantList[1] = cons end
+    -- Count from numEnchants, not IsShown: TemporaryEnchantFrame_Hide runs
+    -- BuffFrame_Update (and so this pass) BEFORE hiding the buttons.
+    local numEnchants = (BuffFrame and BuffFrame.numEnchants) or 0
+    for i = 1, math.min(numEnchants, 2) do
+        local b = _G["TempEnchant" .. i]
+        if b then enchantList[#enchantList + 1] = b end
     end
-    hooksecurefunc(frame, "SetPoint", BlizzardMovedAuraFrame)
-    hooksecurefunc(frame, "ClearAllPoints", BlizzardMovedAuraFrame)
+    local h = Holder("enchants")
+    local w, hgt = PlaceGrid(h, enchantList, #enchantList, cfg, 3)
+    FinishHolder(h, w, hgt, cfg)
+end
+
+local function LayoutBuffs(cfg)
+    local n = BuildAuraList("BuffButton", BUFF_MAX_DISPLAY or 32, "HELPFUL", cfg, true)
+    local h = Holder("buffs")
+    local w, hgt = PlaceGrid(h, placeList, n, cfg, cfg.buffsPerRow or 8)
+    FinishHolder(h, w, hgt, cfg)
+end
+
+local function LayoutDebuffs(cfg)
+    local n = BuildAuraList("DebuffButton", DEBUFF_MAX_DISPLAY or 16, "HARMFUL", cfg, false)
+    local h = Holder("debuffs")
+    local w, hgt = PlaceGrid(h, placeList, n, cfg, cfg.debuffsPerRow or 8)
+    FinishHolder(h, w, hgt, cfg)
+end
+
+local function LayoutAllInner(cfg)
+    LayoutEnchants(cfg)
+    LayoutBuffs(cfg)
+    LayoutDebuffs(cfg)
+    PositionHolder("enchants", cfg)
+    PositionHolder("buffs", cfg)
+    PositionHolder("debuffs", cfg)
+end
+
+local inLayout = false
+local function LayoutAll()
+    if inLayout or not LayoutEnabled() then return end
+    inLayout = true
+    local ok, err = pcall(LayoutAllInner, PA())
+    inLayout = false
+    if not ok then
+        local handler = geterrorhandler and geterrorhandler()
+        if handler then handler(err) end
+    end
+end
+ns.PALayoutAll = LayoutAll
+
+-- Post-hooks: every Blizzard layout pass is followed by ours. The globals are
+-- FrameXML and exist before any addon loads.
+if type(BuffFrame_Update) == "function" then
+    hooksecurefunc("BuffFrame_Update", LayoutAll)
+end
+if type(BuffFrame_UpdateAllBuffAnchors) == "function" then
+    hooksecurefunc("BuffFrame_UpdateAllBuffAnchors", LayoutAll)
+end
+
+-- Unlock Mode -------------------------------------------------------------------
+local function HolderCorner(kind, cfg, cx, cy)
+    -- Pin the growth-origin corner so the icons never slide when the holder's
+    -- size changes as auras come and go.
+    local h = Holder(kind)
+    local corner = OriginPoint(cfg)
+    local w, hgt = h:GetWidth() or BLIZZ_ICON, h:GetHeight() or BLIZZ_ICON
+    local left, top = h:GetLeft(), h:GetTop()
+    local x, y
+    if left and top and not (cx and cy) then
+        local scale = h:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local cxl = (left + w * 0.5) * scale - UIParent:GetWidth() * 0.5
+        local cyl = (top - hgt * 0.5) * scale - UIParent:GetHeight() * 0.5
+        cx, cy = cxl, cyl
+    end
+    cx, cy = cx or 0, cy or 0
+    x = cx + ((corner:find("RIGHT") and 0.5) or -0.5) * w
+    y = cy + ((corner:find("TOP") and 0.5) or -0.5) * hgt
+    return { point = corner, relPoint = "CENTER", x = x, y = y }
 end
 
 local function RegisterPlayerAuraUnlockElements()
     if not (EllesmereUI.RegisterUnlockElements and EllesmereUI.MakeUnlockElement) then return end
+    if BuffFrame and BuffFrame.auraFrames then return end
     local MK = EllesmereUI.MakeUnlockElement
     local elements = {}
-
-    for auraKind, auraDef in pairs(AURA_UNLOCK) do
-        -- Lua 5.1 closures capture loop variables by reference. Give every
-        -- registration its own stable pair so Buffs can never call Debuffs'
-        -- persistence callbacks (or vice versa).
-        local kind, def = auraKind, auraDef
-        EnsureAuraPositionHooks(kind)
+    for _, kind in ipairs({ "buffs", "debuffs", "enchants" }) do
+        local def = HOLDER_DEFS[kind]
         elements[#elements + 1] = MK({
             key = def.key,
             label = def.label,
             group = "Unit Frames",
-            order = (kind == "buffs") and 440 or 441,
+            order = def.order,
             noResize = true,
-            -- Aura-frame bounds change as effects appear. Keeping them out of
-            -- anchor and size-match graphs prevents dependent UI from shifting.
+            -- Holder bounds change as auras appear; keep them out of anchor and
+            -- size-match graphs so dependent UI never shifts.
             noAnchorTarget = true,
             noAnchorTo = true,
             noSizeMatchTarget = true,
-            getFrame = def.frame,
+            getFrame = function() return Holder(kind) end,
             getSize = function()
-                local frame = def.frame()
-                local w = frame and frame:GetWidth() or 0
-                local h = frame and frame:GetHeight() or 0
-                if not w or w < 10 then w = def.fallbackW end
-                if not h or h < 10 then h = def.fallbackH end
-                return w, h
+                local h = Holder(kind)
+                return h:GetWidth() or BLIZZ_ICON, h:GetHeight() or BLIZZ_ICON
             end,
-            isHidden = function() return def.frame() == nil end,
+            isHidden = function() return not LayoutEnabled() end,
             savePos = function(_, point, _relPoint, x, y)
                 if not point then return end
                 local cfg = PA()
                 if not cfg then return end
-                -- Pin the top-right corner. Aura-frame bounds can change as
-                -- effects appear, and a saved center would make the whole row
-                -- slide whenever its width or height changed.
-                cfg[def.posKey] = LiveAuraTopRight(def, x, y)
-                ApplyAuraPosition(kind)
+                if point == "CENTER" then
+                    cfg[def.posKey] = HolderCorner(kind, cfg, x, y)
+                else
+                    cfg[def.posKey] = HolderCorner(kind, cfg)
+                end
+                LayoutAll()
             end,
             loadPos = function()
-                local pos = AuraSavedPosition(def)
+                local pos = SavedPos(kind)
                 if pos then
-                    return {
-                        point = pos.point,
-                        relPoint = pos.relPoint or pos.point,
-                        x = pos.x or 0,
-                        y = pos.y or 0,
-                    }
+                    return { point = pos.point, relPoint = pos.relPoint or pos.point, x = pos.x or 0, y = pos.y or 0 }
                 end
-                -- Unlock Mode needs a normalized snapshot so Discard can put an
-                -- untouched Blizzard-owned frame back exactly where it started.
-                if EllesmereUI._unlockActive then return LiveAuraCenter(def) end
                 return nil
             end,
             clearPos = function()
                 local cfg = PA()
                 if cfg then cfg[def.posKey] = nil end
-                RestoreAuraDefault(kind)
+                LayoutAll()
             end,
-            applyPos = function()
-                if AuraSavedPosition(def) then
-                    ApplyAuraPosition(kind)
-                else
-                    RestoreAuraDefault(kind)
-                end
-            end,
+            applyPos = function() LayoutAll() end,
         })
     end
-
     EllesmereUI:RegisterUnlockElements(elements, "EllesmereUIUnitFrames")
-    for kind in pairs(AURA_UNLOCK) do ApplyAuraPosition(kind) end
 end
-
-auraCombatFrame = EllesmereUI.SafeCreateFrame("Frame")
-auraCombatFrame:SetScript("OnEvent", function(self)
-    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-    for kind, action in pairs(auraCombatPending) do
-        auraCombatPending[kind] = nil
-        if action == "restore" then RestoreAuraDefault(kind) else ApplyAuraPosition(kind) end
-    end
-end)
-
-local auraPositionEvents = EllesmereUI.SafeCreateFrame("Frame")
-auraPositionEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-if C_EditMode then auraPositionEvents:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED") end
-auraPositionEvents:SetScript("OnEvent", function(_, event)
-    C_Timer.After(0, function()
-        for kind, def in pairs(AURA_UNLOCK) do
-            EnsureAuraPositionHooks(kind)
-            if AuraSavedPosition(def) then
-                ApplyAuraPosition(kind)
-            elseif event == "EDIT_MODE_LAYOUTS_UPDATED" then
-                CaptureAuraDefault(kind, true)
-            end
-        end
-    end)
-end)
 
 
 -------------------------------------------------------------------------------
@@ -876,9 +1110,8 @@ initFrame:SetScript("OnEvent", function(self, event, arg1)
 
         -- Delay to let UF db initialize
         C_Timer.After(1, function()
-            -- Positioning is available even when the optional EUI aura skin is
-            -- disabled; Unlock Mode owns placement, while this setting only
-            -- controls the icon styling below.
+            -- Movers are registered always; they hide themselves while the
+            -- styled buffs & debuffs option is off (Blizzard layout then).
             RegisterPlayerAuraUnlockElements()
 
             local cfg = PA()
