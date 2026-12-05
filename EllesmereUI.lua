@@ -8909,8 +8909,7 @@ local function CreateMainFrame()
 
                 -- Notice mode (no URL): word-wrapped message instead of the edit box
                 local msg = MakeFont(linkPopup, 12, nil, 1, 1, 1, 0.9)
-                msg:SetPoint("TOPLEFT", linkPopup, "TOPLEFT", 16, -14)
-                msg:SetPoint("TOPRIGHT", linkPopup, "TOPRIGHT", -16, -14)
+                msg:SetPoint("TOP", linkPopup, "TOP", 0, -14)
                 msg:SetJustifyH("CENTER")
                 msg:SetJustifyV("TOP")
                 if msg.SetWordWrap then msg:SetWordWrap(true) end
@@ -8937,8 +8936,21 @@ local function CreateMainFrame()
             local eb, hint, msg = linkPopup._eb, linkPopup._hint, linkPopup._msg
             if message then
                 eb:ClearFocus(); eb:Hide(); hint:Hide()
+                -- Explicit width + height: 3.3.5 clips wrapped FontStrings
+                -- that have no height, and GetStringHeight can under-report.
+                local MSG_W = 388
+                msg:SetHeight(0)
+                msg:SetWidth(4000)  -- measure the unwrapped width first
                 msg:SetText(message); msg:Show()
-                linkPopup:SetSize(420, 28 + msg:GetStringHeight())
+                local oneLineW = msg:GetStringWidth() or 0
+                msg:SetWidth(MSG_W)
+                msg:SetText(message)
+                local _, fontH = msg:GetFont()
+                local lineH = (fontH or 12) + 3
+                local estH = math.ceil(oneLineW / (MSG_W - 20) + 0.5) * lineH
+                local h = math.max(msg:GetStringHeight() or 0, estH)
+                msg:SetHeight(h + 4)
+                linkPopup:SetSize(MSG_W + 32, h + 32)
             else
                 msg:Hide(); hint:Show(); eb:Show()
                 eb:SetText(url)
