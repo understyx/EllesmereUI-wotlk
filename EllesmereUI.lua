@@ -8863,7 +8863,21 @@ local function CreateMainFrame()
             if linkPopup then linkPopup:Hide() end
             if linkBackdrop then linkBackdrop:Hide() end
         end
-        local function ShowLinkPopup(url, anchorBtn)
+        local FADE_DUR = 0.2
+        local function FadeOnUpdate(self, elapsed)
+            local t = (self._fadeT or 0) + elapsed
+            self._fadeT = t
+            if t >= FADE_DUR then
+                self:SetAlpha(1); self:SetScript("OnUpdate", nil)
+            else
+                self:SetAlpha(t / FADE_DUR)
+            end
+        end
+        local function FadeIn(f)
+            f._fadeT = 0; f:SetAlpha(0); f:Show()
+            f:SetScript("OnUpdate", FadeOnUpdate)
+        end
+        local function ShowLinkPopup(url, anchorBtn, message)
             if not linkPopup then
                 linkBackdrop = EllesmereUI.SafeCreateFrame("Button", nil, UIParent)
                 linkBackdrop:SetFrameStrata("DIALOG")
@@ -8872,11 +8886,8 @@ local function CreateMainFrame()
                 local bdTex = linkBackdrop:CreateTexture(nil, "BACKGROUND")
                 bdTex:SetAllPoints()
                 bdTex:SetTexture(0, 0, 0, 0.20)
-                local fadeIn = linkBackdrop:CreateAnimationGroup()
-                fadeIn:SetToFinalAlpha(true)
-                local a = fadeIn:CreateAnimation("Alpha")
-                a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(0.2)
-                linkBackdrop._fadeIn = fadeIn
+                -- 3.3.5a AnimationGroups lack SetToFinalAlpha/SetFromAlpha; fade via OnUpdate
+                -- (the hidden frame stops receiving OnUpdate, so no cleanup is needed).
                 linkBackdrop:RegisterForClicks("AnyUp")
                 linkBackdrop:SetScript("OnClick", HideLinkPopup)
                 linkBackdrop:Hide()
@@ -8885,11 +8896,7 @@ local function CreateMainFrame()
                 linkPopup:SetFrameStrata("DIALOG")
                 linkPopup:SetFrameLevel(500)
                 linkPopup:SetSize(380, 72)
-                local popFade = linkPopup:CreateAnimationGroup()
-                popFade:SetToFinalAlpha(true)
-                local pa = popFade:CreateAnimation("Alpha")
-                pa:SetFromAlpha(0); pa:SetToAlpha(1); pa:SetDuration(0.2)
-                linkPopup._fadeIn = popFade
+                linkPopup:SetClampedToScreen(true)
 
                 local bg = SolidTex(linkPopup, "BACKGROUND", DARK_BG.r, DARK_BG.g, DARK_BG.b, 0.97)
                 bg:SetAllPoints()
@@ -8898,6 +8905,17 @@ local function CreateMainFrame()
                 local hint = MakeFont(linkPopup, 11, nil, TEXT_SECTION.r, TEXT_SECTION.g, TEXT_SECTION.b, TEXT_SECTION.a)
                 hint:SetPoint("TOP", linkPopup, "TOP", 0, -10)
                 hint:SetText(EllesmereUI.L("Press Ctrl+C to copy, then Escape to close"))
+                linkPopup._hint = hint
+
+                -- Notice mode (no URL): word-wrapped message instead of the edit box
+                local msg = MakeFont(linkPopup, 12, nil, 1, 1, 1, 0.9)
+                msg:SetPoint("TOPLEFT", linkPopup, "TOPLEFT", 16, -14)
+                msg:SetPoint("TOPRIGHT", linkPopup, "TOPRIGHT", -16, -14)
+                msg:SetJustifyH("CENTER")
+                msg:SetJustifyV("TOP")
+                if msg.SetWordWrap then msg:SetWordWrap(true) end
+                msg:Hide()
+                linkPopup._msg = msg
 
                 local eb = EllesmereUI.SafeCreateFrame("EditBox", nil, linkPopup)
                 eb:SetSize(340, 26)
@@ -8911,20 +8929,32 @@ local function CreateMainFrame()
                 eb:SetScript("OnEscapePressed", function(self) self:ClearFocus(); HideLinkPopup() end)
                 eb:SetScript("OnMouseUp", function(self) self:HighlightText() end)
                 linkPopup:EnableMouse(true)
-                linkPopup:SetScript("OnMouseDown", function() linkPopup._eb:SetFocus(); linkPopup._eb:HighlightText() end)
+                linkPopup:SetScript("OnMouseDown", function()
+                    if linkPopup._eb:IsShown() then linkPopup._eb:SetFocus(); linkPopup._eb:HighlightText() else HideLinkPopup() end
+                end)
                 linkPopup._eb = eb
             end
-            linkPopup._eb:SetText(url)
+            local eb, hint, msg = linkPopup._eb, linkPopup._hint, linkPopup._msg
+            if message then
+                eb:ClearFocus(); eb:Hide(); hint:Hide()
+                msg:SetText(message); msg:Show()
+                linkPopup:SetSize(420, 28 + msg:GetStringHeight())
+            else
+                msg:Hide(); hint:Show(); eb:Show()
+                eb:SetText(url)
+                linkPopup:SetSize(380, 72)
+            end
             linkPopup:ClearAllPoints()
             linkPopup:SetPoint("BOTTOM", anchorBtn, "TOP", 0, 8)
-            linkBackdrop:SetAlpha(0); linkBackdrop:Show(); linkBackdrop._fadeIn:Play()
-            linkPopup:SetAlpha(0); linkPopup:Show(); linkPopup._fadeIn:Play()
-            linkPopup._eb:SetFocus(); linkPopup._eb:HighlightText()
+            FadeIn(linkBackdrop)
+            FadeIn(linkPopup)
+            if not message then eb:SetFocus(); eb:HighlightText() end
         end
 
         local socialDefs = {
             { icon = ICONS_PATH .. "twitch-2.tga",  url = "https://www.twitch.tv/ellesmere_gaming", tooltip = "Twitch" },
-            { icon = ICONS_PATH .. "discord-2.tga", url = "https://discord.gg/FtCsUSC",             tooltip = "Discord" },
+            { icon = ICONS_PATH .. "discord-2.tga", tooltip = "Discord",
+              message = EllesmereUI.L("There is no official Discord for the 3.3.5a EllesmereUI backport. Please DO NOT report bugs to the EllesmereUI Discord, as we are not affiliated with it. Report issues on GitHub instead.") },
             { icon = ICONS_PATH .. "donate-3.tga",  url = "https://www.patreon.com/ellesmere",       tooltip = "Patreon" },
             { icon = ICONS_PATH .. "paypal.tga",    url = "https://www.paypal.biz/ellesmeregaming",  tooltip = "PayPal" },
         }
@@ -8974,7 +9004,7 @@ local function CreateMainFrame()
                 target = 0; self:SetScript("OnUpdate", OnUpdate)
                 if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
             end)
-            btn:SetScript("OnClick", function() ShowLinkPopup(def.url, btn) end)
+            btn:SetScript("OnClick", function() ShowLinkPopup(def.url, btn, def.message) end)
         end
     end
 
