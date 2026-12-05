@@ -10860,9 +10860,13 @@ end
 
 -------------------------------------------------------------------------------
 --  Options preview (fake raid members when options panel is open)
---  Shows 20 buttons with randomized class colors and names so the user
---  can see their settings applied without needing a real group.
+--  Shows 25 buttons (5 groups, a 3.3.5a 25-man raid) with randomized class
+--  colors and names so the user can see their settings applied without
+--  needing a real group. The live mover footprint stays 4 groups
+--  (MOVER_GROUPS); the preview pins its growth corner to it instead.
 -------------------------------------------------------------------------------
+ns._PV_RAID_GROUPS = 5
+ns._PV_RAID_COUNT  = ns._PV_RAID_GROUPS * 5
 local previewActive = false
 ns._PV_CLASS_TOKENS = {
     "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST",
@@ -12482,15 +12486,15 @@ local function GetOrCreatePreviewFrame(index)
     return previewFrames[index]
 end
 
--- Preview role assignments: 2 tanks, 4 healers, 14 DPS.
+-- Preview role assignments: 2 tanks, 5 healers, 18 DPS.
 -- Player (slot 1) uses their real role and counts toward the total.
-local previewRoles = {}  -- [1..20] = "TANK"/"HEALER"/"DAMAGER"
+local previewRoles = {}  -- [1..25] = "TANK"/"HEALER"/"DAMAGER"
 
-previewClassTokens = {}  -- [1..20] class token per slot
+previewClassTokens = {}  -- [1..25] class token per slot
 
 local function BuildPreviewRoles()
     -- Clear numeric role assignments but preserve random state (underscore keys)
-    for i = 1, 20 do previewRoles[i] = nil end
+    for i = 1, ns._PV_RAID_COUNT do previewRoles[i] = nil end
     wipe(previewClassTokens)
 
     -- Use group role if in a group, otherwise fall back to spec role
@@ -12509,14 +12513,14 @@ local function BuildPreviewRoles()
     previewClassTokens[1] = pct or "WARRIOR"
 
     local tanksLeft = 2
-    local healersLeft = 4
+    local healersLeft = 5
     if playerRole == "TANK" then tanksLeft = tanksLeft - 1 end
     if playerRole == "HEALER" then healersLeft = healersLeft - 1 end
 
     -- Counters for round-robin within each role's class pool
     local tankIdx, healerIdx, dpsIdx = 1, 1, 1
 
-    for i = 2, 20 do
+    for i = 2, ns._PV_RAID_COUNT do
         if tanksLeft > 0 then
             previewRoles[i] = "TANK"
             previewClassTokens[i] = ns._PV_TANK_CLASSES[tankIdx]
@@ -12543,7 +12547,7 @@ local function BuildPreviewRoles()
     previewRoles._playerSlot = 1  -- default: player is slot 1
 
     if sortMode == "ROLE" or showSelfFirst then
-        for g = 0, 3 do
+        for g = 0, ns._PV_RAID_GROUPS - 1 do
             local base = g * 5
             -- Build sortable list for this group
             local group = {}
@@ -12615,19 +12619,19 @@ local function BuildPreviewRoles()
 
         -- Pick a random tank for the aggro indicator
         local tanks = {}
-        for i = 1, 20 do
+        for i = 1, ns._PV_RAID_COUNT do
             if previewRoles[i] == "TANK" then tanks[#tanks + 1] = i end
         end
         previewRoles._threatIndex = tanks[math.random(#tanks)] or 1
 
-        -- Pick random players for raid markers: 1 in group 1, 1 in group 4
+        -- Pick random players for raid markers: 1 in group 1, 1 in the last group
         previewRoles._markerSlot1 = math.random(5)          -- slot 1-5 (group 1)
-        previewRoles._markerSlot2 = 15 + math.random(5)     -- slot 16-20 (group 4)
+        previewRoles._markerSlot2 = (ns._PV_RAID_GROUPS - 1) * 5 + math.random(5)  -- last group
 
-        -- Ready check: 3 not ready, 11 ready, 6 pending (randomized)
+        -- Ready check: 3 not ready, 16 ready, 6 pending (randomized)
         local rcStatuses = {}
         for i = 1, 3 do rcStatuses[#rcStatuses + 1] = "notready" end
-        for i = 1, 8 do rcStatuses[#rcStatuses + 1] = "ready" end
+        for i = 1, 13 do rcStatuses[#rcStatuses + 1] = "ready" end
         for i = 1, 6 do rcStatuses[#rcStatuses + 1] = "pending" end
         rcStatuses[#rcStatuses + 1] = "summon_pending"
         rcStatuses[#rcStatuses + 1] = "summon_accepted"
@@ -12655,7 +12659,7 @@ local function BuildPreviewRoles()
         -- corpses -- a plain dead body and a separate one that's being resurrected --
         -- so the showcase shows both states side by side.
         local statePool = {}
-        for i = 2, 20 do statePool[#statePool + 1] = i end
+        for i = 2, ns._PV_RAID_COUNT do statePool[#statePool + 1] = i end
         for i = #statePool, 2, -1 do
             local j = math.random(i)
             statePool[i], statePool[j] = statePool[j], statePool[i]
@@ -13904,14 +13908,14 @@ ns._previewInitialized = false
 local function InitPreviewHealthValues()
     if ns._previewInitialized then return end
     ns._previewInitialized = true
-    for i = 1, 20 do
+    for i = 1, ns._PV_RAID_COUNT do
         previewHealthValues[i] = 40 + math.random(60)
         previewPowerValues[i] = 50 + math.random(50)
         ns.previewAbsorbValues[i] = 0
         ns.previewHealAbsorbValues[i] = 0
     end
     -- Assign shields: at least 1 per group of 5, plus a few random extras
-    for g = 0, 3 do
+    for g = 0, ns._PV_RAID_GROUPS - 1 do
         -- Guaranteed 1 per group
         local slot = g * 5 + math.random(5)
         ns.previewAbsorbValues[slot] = 5 + math.random(25)
@@ -13925,7 +13929,7 @@ local function InitPreviewHealthValues()
     end
     -- Assign heal absorbs: 2 random slots
     local haPool = {}
-    for i = 2, 20 do haPool[#haPool + 1] = i end
+    for i = 2, ns._PV_RAID_COUNT do haPool[#haPool + 1] = i end
     for i = #haPool, 2, -1 do
         local j = math.random(i)
         haPool[i], haPool[j] = haPool[j], haPool[i]
@@ -13935,9 +13939,9 @@ local function InitPreviewHealthValues()
 
     -- Assign heal prediction: 2 random slots (non-full-health frames)
     ns.previewHealPredValues = {}
-    for i = 1, 20 do ns.previewHealPredValues[i] = 0 end
+    for i = 1, ns._PV_RAID_COUNT do ns.previewHealPredValues[i] = 0 end
     local hpPool = {}
-    for i = 1, 20 do
+    for i = 1, ns._PV_RAID_COUNT do
         if previewHealthValues[i] < 95 then hpPool[#hpPool + 1] = i end
     end
     for i = #hpPool, 2, -1 do
@@ -13949,9 +13953,9 @@ local function InitPreviewHealthValues()
 
     -- Reduced max health: 2 random slots with 10-25% health loss
     ns.previewReducedMaxHealth = {}
-    for i = 1, 20 do ns.previewReducedMaxHealth[i] = 0 end
+    for i = 1, ns._PV_RAID_COUNT do ns.previewReducedMaxHealth[i] = 0 end
     local rmhPool = {}
-    for i = 2, 20 do rmhPool[#rmhPool + 1] = i end
+    for i = 2, ns._PV_RAID_COUNT do rmhPool[#rmhPool + 1] = i end
     for i = #rmhPool, 2, -1 do
         local j = math.random(i)
         rmhPool[i], rmhPool[j] = rmhPool[j], rmhPool[i]
@@ -14066,7 +14070,7 @@ local function RefreshPreview()
     -- Raw group positions + normalize
     local rawGX, rawGY = {}, {}
     local minGX, maxGY = 0, 0
-    for i = 0, 3 do
+    for i = 0, ns._PV_RAID_GROUPS - 1 do
         rawGX[i] = i * stepX
         rawGY[i] = i * stepY
         if rawGX[i] < minGX then minGX = rawGX[i] end
@@ -14111,9 +14115,9 @@ local function RefreshPreview()
     -- Hide all preview frames first
     for _, f in ipairs(previewFrames) do f:Hide() end
 
-    -- Place 20 preview frames: 4 groups x 5 units
+    -- Place 25 preview frames: 5 groups x 5 units (a 3.3.5a 25-man raid)
     local frameIdx = 0
-    for g = 0, 3 do
+    for g = 0, ns._PV_RAID_GROUPS - 1 do
         local gx = rawGX[g] - minGX
         local gy = rawGY[g] - maxGY
         local firstFrame
@@ -14183,13 +14187,14 @@ local function RefreshPreview()
     ns._previewGroupNumberOverlay:Show()
     for _, lbl in ipairs(previewGroupLabels) do lbl:SetParent(ns._previewGroupNumberOverlay) end
 
-    -- Container size (4 groups)
+    -- Container size (5 preview groups)
+    local PVG = ns._PV_RAID_GROUPS
     local totalW, totalH
     if groupGrowth == "DOWN" or groupGrowth == "UP" then
         totalW = groupW
-        totalH = MOVER_GROUPS * groupH + (MOVER_GROUPS - 1) * gs
+        totalH = PVG * groupH + (PVG - 1) * gs
     else
-        totalW = MOVER_GROUPS * groupW + (MOVER_GROUPS - 1) * gs
+        totalW = PVG * groupW + (PVG - 1) * gs
         totalH = groupH
     end
     local snapW = PixelSnap(max(totalW, 1))
@@ -14211,7 +14216,12 @@ local function RefreshPreview()
             previewContainer:SetPoint(se.point, UIParent, se.relPoint or se.point,
                 PixelSnap(se.x or 0), PixelSnap(se.y or 0))
         elseif bl then
-            AnchorTopLeftCentered(previewContainer, bl, bt)
+            -- The preview holds 5 groups but the live footprint is 4: pin the
+            -- growth corner (as the size tiers do) so the extra group extends
+            -- away from it instead of shifting group 1 for LEFT/UP growth.
+            local _, _, bw0, bh0 = ns._RFBaseTopLeft()
+            local kx, ky = ns._RFCornerTerms(snapW, snapH, bw0, bh0, unitGrowth, groupGrowth)
+            AnchorTopLeftCentered(previewContainer, bl + kx, bt + ky)
         else
             previewContainer:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         end

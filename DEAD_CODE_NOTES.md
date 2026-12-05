@@ -46,3 +46,4 @@ Retail-only means gated by features absent from 3.3.5 and not supplied by compat
 ## Still open
 
 Many single-use `local X = …` constants/upvalues remain (e.g. `SEC_*` in CDM options, `PAGE_*` in Minimap options); they pre-date this cleanup and were not touched.
+- Nameplate options "Show Friendly NPC Nameplates" setter still writes the Retail-only `nameplateShowFriendlyNPCs` / `nameplateShowFriendlyNpcs` CVars (no-ops on 3.3.5a; visibility is now handled by `PlateMethods:UpdateFriendlyNPCVisibility`). Safe to delete.

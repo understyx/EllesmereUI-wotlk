@@ -272,6 +272,12 @@ function EllesmereUI.MergeCDMRaidCooldownCatalog(catalog)
     end
 end
 local adapters = {}         -- cooldownID -> native adapter frame
+-- cooldownID -> { [barKey] = mirror adapter frame }. A spell placed on more
+-- than one CDM bar renders its primary adapter on the highest-priority bar and
+-- one mirror adapter per additional bar. Mirrors share the cooldownID's
+-- runtime state and are repainted with the primary, but are never yielded by
+-- pool enumeration: only the reanchor pass acquires them, per bar.
+local mirrors = {}
 local internalCooldownIDsByAura = {} -- proc aura spellID -> array of cooldownIDs
 local auraTagsBySpellID = {} -- aura spellID -> normalized tag set
 
@@ -1028,6 +1034,20 @@ local function SafeRefreshAdapter(frame, scope)
     return ok
 end
 
+-- Repaint a cooldownID's primary adapter and every mirror the reanchor pass
+-- currently wants. Mirrors released by the last pass stay hidden.
+local function RefreshAdapterAndMirrors(cdID, scope)
+    local frame = adapters[cdID]
+    if not frame then return end
+    SafeRefreshAdapter(frame, scope)
+    local set = mirrors[cdID]
+    if set then
+        for _, mirror in pairs(set) do
+            if mirror._mirrorWanted then SafeRefreshAdapter(mirror, scope) end
+        end
+    end
+end
+
 -- Target health and player power can change execute usability without changing
 -- any cooldown/aura state. Refresh only the small class-scoped execute set for
 -- those edges instead of walking and repainting the complete CDM catalog.
@@ -1037,7 +1057,7 @@ local function RefreshExecuteAdapters()
         local avail = availability[cdID]
         local frame = adapters[cdID]
         if frame and avail and avail.isKnown then
-            SafeRefreshAdapter(frame, "ExecuteRefresh:" .. tostring(cdID))
+            RefreshAdapterAndMirrors(cdID, "ExecuteRefresh:" .. tostring(cdID))
         end
     end
 end
@@ -1062,7 +1082,7 @@ local function StartInternalCooldown(cdID, startTime)
     state.internalCooldownExpiration = expiration
     runtimeState[cdID] = state
 
-    if adapters[cdID] then SafeRefreshAdapter(adapters[cdID], "InternalCooldownStart") end
+    RefreshAdapterAndMirrors(cdID, "InternalCooldownStart")
 
     if C_Timer and C_Timer.After then
         local delay = expiration - GetTime()
@@ -1076,7 +1096,7 @@ local function StartInternalCooldown(cdID, startTime)
                 current.cooldownDuration = 0
                 current.cooldownEnabled = false
                 current.internalCooldownExpiration = nil
-                if adapters[cdID] then SafeRefreshAdapter(adapters[cdID], "InternalCooldownEnd") end
+                RefreshAdapterAndMirrors(cdID, "InternalCooldownEnd")
             end
         end)
     end
@@ -1986,7 +2006,7 @@ local function ReevaluateState()
 
         -- Update persistent adapter
         if adapters[cdID] then
-            SafeRefreshAdapter(adapters[cdID], "ReevaluateAdapter:" .. tostring(cdID))
+            RefreshAdapterAndMirrors(cdID, "ReevaluateAdapter:" .. tostring(cdID))
         end
     end
 end
@@ -2224,6 +2244,75 @@ ns.RegisterCDMEventCallback("cooldownViewerCompatibility", CooldownViewerCompati
 }, {
     UNIT_HEALTH = { "target" },
 })
+
+-------------------------------------------------------------------------------
+-- Multi-bar mirrors
+--
+-- The reanchor pass brackets its viewer walk with Begin/EndMirrorPass and
+-- acquires one mirror per extra bar a cooldownID is placed on. Mirrors not
+-- acquired during a pass (spell removed from that bar, bar disabled, spec
+-- swap) are released: hidden, unanchored, and skipped by state repaints until
+-- acquired again. Frames are kept for reuse, so toggling a placement never
+-- leaks adapters.
+-------------------------------------------------------------------------------
+local mirrorPassActive = false
+
+function ns.CompatBeginMirrorPass()
+    mirrorPassActive = true
+    for _, set in pairs(mirrors) do
+        for _, mirror in pairs(set) do mirror._mirrorSeen = false end
+    end
+end
+
+function ns.CompatAcquireMirror(cdID, barKey)
+    if type(cdID) ~= "number" or type(barKey) ~= "string" then return nil end
+    local primary = adapters[cdID]
+    if not primary then return nil end
+    local set = mirrors[cdID]
+    if not set then
+        set = {}
+        mirrors[cdID] = set
+    end
+    local mirror = set[barKey]
+    if not mirror then
+        mirror = CreateAdapterFrame(cdID)
+        mirror._mirrorBarKey = barKey
+        mirror._mirrorOf = primary
+        set[barKey] = mirror
+    end
+    mirror.layoutIndex = primary.layoutIndex
+    mirror._mirrorSeen = true
+    if not mirror._mirrorWanted then
+        mirror._mirrorWanted = true
+        SafeRefreshAdapter(mirror, "MirrorAcquire:" .. tostring(cdID))
+    end
+    return mirror
+end
+
+function ns.CompatEndMirrorPass()
+    if not mirrorPassActive then return end
+    mirrorPassActive = false
+    for _, set in pairs(mirrors) do
+        for _, mirror in pairs(set) do
+            if mirror._mirrorWanted and not mirror._mirrorSeen then
+                mirror._mirrorWanted = false
+                local hfd = ns._hookFrameData and ns._hookFrameData[mirror]
+                if hfd then hfd._cdmAnchor = nil end
+                mirror:Hide()
+                mirror:ClearAllPoints()
+                if mirror.Cooldown and mirror.Cooldown.SetDrawSwipe then
+                    mirror.Cooldown:SetDrawSwipe(false)
+                end
+            end
+        end
+    end
+end
+
+function ns.CompatForEachMirror(fn)
+    for cdID, set in pairs(mirrors) do
+        for barKey, mirror in pairs(set) do fn(mirror, cdID, barKey) end
+    end
+end
 
 -- Global Viewer Pools (Mocking Retail UI Frames)
 local function CreateMockPool(categoryID)

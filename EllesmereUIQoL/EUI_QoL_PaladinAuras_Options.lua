@@ -123,7 +123,7 @@ local function BuildPaladinAurasPage(_, parent, yOffset)
         { type="slider", text="Icon Zoom (%)",
           disabled=Off, disabledTooltip="Enable Paladin Auras",
           min=0, max=45, step=1, isPercent=false,
-          getValue=function() return Cfg("iconZoom", 30) end,
+          getValue=function() return Cfg("iconZoom", 10) end,
           setValue=function(v) Set("iconZoom", v); Refresh() end },
         { type="slider", text="Row Spacing",
           disabled=Off, disabledTooltip="Enable Paladin Auras",

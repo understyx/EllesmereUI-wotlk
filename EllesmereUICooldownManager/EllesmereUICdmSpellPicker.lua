@@ -1403,32 +1403,9 @@ end
 --- list.  This makes the default bar obey the EllesmereUI picker just like
 --- every custom buff bar and the Debuffs bar.
 function ns.CollectDefaultBuffTrackEntries()
-    local diverted = {}
-    local divertedCd = {}  -- cooldownID-level diversions (collided-buff slots)
-    local p = ECME and ECME.db and ECME.db.profile
-    if p and ns.GetActiveCDMConfig(true) and ns.GetActiveCDMConfig(true).bars then
-        for _, otherBd in ipairs(ns.GetActiveCDMConfig(true).bars) do
-            if otherBd.enabled and otherBd.key ~= "buffs" then
-                local otherSd = ns.GetBarSpellData(otherBd.key)
-                if otherBd.barType == "buffs" or otherBd.barType == "custom_buff" then
-                    if otherSd and otherSd.assignedSpells then
-                        for _, sid in ipairs(otherSd.assignedSpells) do
-                            if type(sid) == "number" and sid > 0 then diverted[sid] = true end
-                        end
-                    end
-                    local otherClaims = otherSd and ns.CollectCdClaimSet(otherSd)
-                    if otherClaims then
-                        for cdID in pairs(otherClaims) do divertedCd[cdID] = true end
-                    end
-                elseif otherSd and otherSd.hostedBuffSpellIDs then
-                    for sid in pairs(otherSd.hostedBuffSpellIDs) do
-                        if type(sid) == "number" and sid > 0 then diverted[sid] = true end
-                    end
-                end
-            end
-        end
-    end
-
+    -- A buff picked here renders here even when other bars also track it
+    -- (multi-bar placement mirrors the viewer frame), so other bars' picks
+    -- never filter this list.
     local sdSelf = ns.GetBarSpellData("buffs")
     local assigned = sdSelf and sdSelf.assignedSpells or {}
     local claimedCd = sdSelf and ns.CollectCdClaimSet(sdSelf)
@@ -1457,9 +1434,7 @@ function ns.CollectDefaultBuffTrackEntries()
            and ns.IsCDMTrinketProcCooldownID(e.cdID) then
             picked = true
         end
-        if picked and e.sid and not diverted[e.sid]
-           and not (e.cdID and divertedCd[e.cdID])
-           and key and not seen[key] then
+        if picked and e.sid and key and not seen[key] then
             seen[key] = true
             out[#out + 1] = {
                 key         = key,
@@ -1824,7 +1799,7 @@ ns.GetBarType = ResolveBarType
 
 --- True if a bar is in the "buff" family (default buffs bar OR custom buff
 --- bar OR ghost buffs bar). False otherwise. Used by AddTrackedSpell's
---- auto-move sweep, render path, route map, and picker source selection.
+--- ghost/singleton sweep, render path, route map, and picker source selection.
 ---
 --- Special cases:
 ---   __ghost_cd    -> non-buff family
@@ -1867,37 +1842,8 @@ local GetBarType = ResolveBarType
 --  2. Is a spell tracked in the correct Blizzard CDM section for a bar type?
 -------------------------------------------------------------------------------
 
--- (SpellUsedOnAnyOtherBar deleted: no gray-out check is needed for CD/util/
--- buff custom bar pickers because AddTrackedSpell auto-moves the spell from
--- any other bar in the same family. Adding a spell is always a "claim it"
--- action, never a "blocked because it's already on bar X" failure mode.)
-
---- Same check but for TBB (Tracking Bars check other Tracking Bars only).
---- trackType scopes the check to one track family: nil/"buff" = buff bars,
---- "cooldown" = cooldown-tracking bars. A bar of a different track type
---- never blocks a pick (a buff bar and a cooldown bar for the same spell
---- are distinct, legitimate picks).
-function ns.SpellUsedOnAnyOtherTBB(spellID, excludeIdx, trackType)
-    local tbb = ns.GetTrackedBuffBars and ns.GetTrackedBuffBars()
-    if not tbb or not tbb.bars then return nil end
-    for i, cfg in ipairs(tbb.bars) do
-        if i ~= excludeIdx then
-            if (cfg.trackType or "buff") ~= (trackType or "buff") then
-                -- Different track type never blocks a pick.
-            else
-                if cfg.spellID and cfg.spellID == spellID then
-                    return cfg.name or ("Tracking Bar " .. i)
-                end
-                if cfg.spellIDs then
-                    for _, sid in ipairs(cfg.spellIDs) do
-                        if sid == spellID then return cfg.name or ("Tracking Bar " .. i) end
-                    end
-                end
-            end
-        end
-    end
-    return nil
-end
+-- (No gray-out check for CD/util/buff bar pickers: a spell may be placed on
+-- any number of bars, so adding is never blocked by another bar.)
 
 --- Check if a spell is tracked in the correct Blizzard CDM section for a bar type.
 --- Returns true if the spell is properly tracked (no popup/overlay needed).
@@ -2028,10 +1974,12 @@ function ns.AddPresetToBar(barKey, preset)
 end
 
 --- Add a tracked spell (spellID) to a bar.
---- Picker-driven add path. The picker always treats add as "claim this
---- spell for the target bar" -- the spell is auto-removed from EVERY other
---- bar in the same family (default + custom + matching ghost) before being
---- added. One spell, one home, always.
+--- Picker-driven add path. A spell may live on any number of visible bars
+--- at once (each extra bar renders a mirror adapter, see
+--- ns.CompatAcquireMirror). Adding still un-hides it: the spell is removed
+--- from the family's ghost bar. Equipped-trinket slots and the equipment-proc
+--- catch-all are backed by singleton frames, so those stay one-home and are
+--- auto-moved off any other bar in the family.
 ---
 --- The picker passes spell IDs from GetCanonicalSpellIDForFrame, so they're
 --- already in the right form (matching what the route map and reanchor see).
@@ -2057,25 +2005,21 @@ function ns.AddTrackedSpell(barKey, id)
         end
     end
 
-    -- Auto-move from any other bar in the same family.
-    --
-    -- A spell can only have ONE home in its family at a time. Adding it to
-    -- bar X removes it from every other bar in the same family, including
-    -- the ghost bar (so a previously-hidden spell auto-restores when claimed
-    -- elsewhere). Family classification handled by ns.IsBarBuffFamily.
+    -- Sweep the rest of the family. Always the ghost bar (adding a hidden
+    -- spell un-hides it). Other visible bars only for singleton-backed
+    -- entries -- the two trinket slots and the equipment-proc marker each
+    -- drive one shared frame that cannot sit on two bars at once.
     -- custom_buff bars are a separate system and are never swept.
-    --
-    -- Negative IDs auto-move within whichever family the target bar belongs to
-    -- (the sweep keys off IsBarBuffFamily, no positivity gate): trinkets stay on
-    -- CD/util bars, while custom items can live on either family and sweep only
-    -- their own.
+    local singleton = (id == -13 or id == -14)
+        or (ns.IsTrinketProcMarker and ns.IsTrinketProcMarker(id)) or false
     local targetBd = barDataByKey[barKey]
     local p = ECME.db.profile
     local targetFamily = ResolveBarType(targetBd or barKey)
     if targetFamily ~= "buffs" and targetFamily ~= "debuffs" then targetFamily = "cooldown" end
     if p and ns.GetActiveCDMConfig(true) and ns.GetActiveCDMConfig(true).bars then
         for _, b in ipairs(ns.GetActiveCDMConfig(true).bars) do
-            if b.key ~= barKey and b.barType ~= "custom_buff" then
+            if b.key ~= barKey and b.barType ~= "custom_buff"
+               and (singleton or b.isGhostBar) then
                 local otherFamily = ResolveBarType(b)
                 if otherFamily ~= "buffs" and otherFamily ~= "debuffs" then otherFamily = "cooldown" end
                 if otherFamily == targetFamily then
@@ -2161,7 +2105,7 @@ function ns.AddBuffToCDUtilBar(barKey, spellID)
     -- id is the COOLDOWN form's identity, and one spell can be both a cooldown
     -- and a buff (same id). The marker gives the hosted buff its own slot, so
     -- the two coexist on one bar and add/remove/reorder independently.
-    -- AddTrackedSpell also auto-moves the marker off any other CD/util bar.
+    -- The same buff may be hosted on several CD/util bars (mirrored frames).
     ns.AddTrackedSpell(barKey, ns.HostedBuffMarker(spellID))
     -- Flag keyed by the picked/canonical spellID, so the route-map pass, the
     -- drop-pass keep test, and the self-heal all match it directly. The route

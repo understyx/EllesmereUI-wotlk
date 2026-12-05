@@ -15,7 +15,7 @@ local defaults = {
             showEmpty  = false,
             classColor = false,
             iconSize   = 27,
-            iconZoom   = 30,
+            iconZoom   = 10,
             textSize   = 15,
             spacing    = 2,
             growDirection = "UP",
@@ -295,7 +295,7 @@ local function Refresh()
     local iconSize = math.max(12, tonumber(p.iconSize) or 27)
     local textSize = math.max(8, tonumber(p.textSize) or 15)
     local spacing = math.max(0, tonumber(p.spacing) or 2)
-    local zoom = math.max(0, math.min(45, tonumber(p.iconZoom) or 30)) / 100
+    local zoom = math.max(0, math.min(45, tonumber(p.iconZoom) or 10)) / 100
     local font = (EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("extras")) or STANDARD_TEXT_FONT
     local outline = (EllesmereUI.SlugFlag and EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE"
     local maxWidth = iconSize

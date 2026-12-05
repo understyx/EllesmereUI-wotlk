@@ -1029,7 +1029,9 @@ function PlateMethods:UpdateHealthColor()
     local wasNameOnly = self.nameOnly
     self.isFriendly = isFriendly
     self.isFriendlyPlayer = isFriendlyPlayer
+    self.isFriendlyNPC = isFriendlyNPC
     self.nameOnly = self.isFriendlyPlayer and db.friendlyNameOnly ~= false
+    self:UpdateFriendlyNPCVisibility()
     -- Recycled plates change unit type; re-lay the bar when the
     -- friendly-player size set starts or stops applying.
     local friendlySized = (isFriendlyPlayer and not self.nameOnly) or nil
@@ -1106,6 +1108,27 @@ function PlateMethods:UpdateHealthColor()
     self.health:SetStatusBarColor(finalR, finalG, finalB)
     self.applyingColor = false
     if resize then self:ApplyBarSize() end
+end
+
+-- Friendly NPC visibility. 3.3.5a has no nameplateShowFriendlyNPCs CVar:
+-- the client's friendly-plate toggle covers players and NPCs together. Like
+-- ElvUI-WotLK's friendly-NPC "hide" filter, we hide our own visuals (and the
+-- native health bar) on friendly NPC plates instead. The native frame stays,
+-- so the invisible plate can still be clicked.
+function PlateMethods:UpdateFriendlyNPCVisibility()
+    local hide = self.isFriendlyNPC and DB().showFriendlyNPCs == false or false
+    if hide == (self.npcHidden or false) then return end
+    self.npcHidden = hide
+    if self.contentFrame then
+        if hide then self.contentFrame:Hide() else self.contentFrame:Show() end
+    end
+    -- Force NT_Apply to rewrite the health bar alpha.
+    self.visualAlpha = nil
+    if ns.NT_Apply then ns.NT_Apply(self) end
+end
+
+function ns.RefreshFriendlyNPCVisibility()
+    for _, plate in pairs(plates) do plate:UpdateFriendlyNPCVisibility() end
 end
 
 -- Size-dependent layout only (bar, name, cast bar); the cheap subset of
@@ -1907,7 +1930,7 @@ function ns.NT_Apply(plate)
     plate.visualAlpha = alpha
     plate.visualNameOnly = plate.nameOnly
 
-    plate.health:SetAlpha(plate.nameOnly and 0 or alpha)
+    plate.health:SetAlpha((plate.nameOnly or plate.npcHidden) and 0 or alpha)
     if plate.borderFrame then
         plate.borderFrame:SetAlpha(plate.nameOnly and 0 or alpha)
     end
@@ -1957,7 +1980,7 @@ function ns.UpdateClassificationIcon(plate)
     end
     for _, activePlate in pairs(plates) do activePlate:UpdateClassification() end
 end
-ns.UpdateFriendlyNameplateSystem = function() end
+ns.UpdateFriendlyNameplateSystem = function() ns.RefreshFriendlyNPCVisibility() end
 ns.ForceFriendlyPlayerCVarsOn = function() end
 
 --------------------------------------------------------------------------------

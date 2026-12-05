@@ -36,20 +36,28 @@ local function GetActionBarButton(barIdx, btnIdx)
     return btn
 end
 
--- CDM bar icon lookup by cooldownID (stable across reanchors).
--- Walks all CDM bars (default + extras) since the 1-spell-per-bar invariant
--- guarantees a cooldownID can only live on one bar at a time.
-local function FindCDMButtonByCooldownID(cooldownID)
-    if not ns.cdmBarIcons then return nil end
-    for _, icons in pairs(ns.cdmBarIcons) do
+-- CDM bar icon lookup by cooldownID (stable across reanchors). A spell may
+-- sit on several bars (multi-bar mirrors share its cooldownID), so collect
+-- every icon. Bar keys are walked in sorted order so the per-icon overlay
+-- slots stay stable between rebuilds. Returns a reused array.
+local _cdmButtons, _cdmBarKeys = {}, {}
+local function FindCDMButtonsByCooldownID(cooldownID)
+    wipe(_cdmButtons)
+    if not ns.cdmBarIcons then return _cdmButtons end
+    wipe(_cdmBarKeys)
+    for bk in pairs(ns.cdmBarIcons) do _cdmBarKeys[#_cdmBarKeys + 1] = bk end
+    table.sort(_cdmBarKeys)
+    for _, bk in ipairs(_cdmBarKeys) do
+        local icons = ns.cdmBarIcons[bk]
         for i = 1, #icons do
             local icon = icons[i]
             if icon and icon.cooldownID == cooldownID then
-                return icon
+                _cdmButtons[#_cdmButtons + 1] = icon
+                break
             end
         end
     end
-    return nil
+    return _cdmButtons
 end
 
 -------------------------------------------------------------------------------
@@ -182,27 +190,29 @@ local function SetupOverlays()
     local activeKeys = {}
     for assignKey, buffList in pairs(bg.assignments) do
         if buffList and #buffList > 0 then
-            local btn
+            local btns
 
             -- CDM bar assignment: "cdm_<cooldownID>"
             local cdID = assignKey:match("^cdm_(%d+)$")
             if cdID then
                 cdID = tonumber(cdID)
-                -- Find which CDM bar has this cooldownID (walks all bars)
-                btn = FindCDMButtonByCooldownID(cdID)
+                -- Every CDM bar icon showing this cooldownID (walks all bars)
+                btns = FindCDMButtonsByCooldownID(cdID)
             else
                 -- Action bar assignment: "<barIdx>_<btnIdx>"
                 local barIdx, btnIdx = assignKey:match("^(%d+)_(%d+)$")
                 barIdx = tonumber(barIdx)
                 btnIdx = tonumber(btnIdx)
-                if barIdx and btnIdx then
-                    btn = GetActionBarButton(barIdx, btnIdx)
-                end
+                local btn = barIdx and btnIdx and GetActionBarButton(barIdx, btnIdx)
+                btns = btn and { btn } or nil
             end
 
-            if btn then
+            for bi = 1, (btns and #btns or 0) do
+                local btn = btns[bi]
+                -- The first placement keeps the historical key/frame name.
+                local prefix = (bi == 1) and assignKey or (assignKey .. "@" .. bi)
                 for i, entry in ipairs(buffList) do
-                    local key = assignKey .. "_" .. i
+                    local key = prefix .. "_" .. i
                     local overlay = overlayFrames[key]
                     if not overlay then
                         overlay = EllesmereUI.SafeCreateFrame("Frame", "ECME_Glow_" .. key, btn)

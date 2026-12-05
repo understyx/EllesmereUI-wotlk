@@ -2143,7 +2143,7 @@ initFrame:SetScript("OnEvent", function(self)
         local npcRow
         npcRow, h = W:DualRow(parent, y,
             { type="toggle", text="Show Friendly NPC Nameplates",
-              getValue=function() return DBVal("showFriendlyNPCs") == true end,
+              getValue=function() return DBVal("showFriendlyNPCs") ~= false end,
               setValue=function(v)
                 DB().showFriendlyNPCs = v
                 if SetCVar then
@@ -2169,7 +2169,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Retained (always nil) so the cog button's legacy owner checks stay
             -- harmless after the popup itself moved to the shared BuildCogPopup.
             local npcCogPopup, npcCogPopupOwner
-            local function npcOff() return DBVal("showFriendlyNPCs") ~= true end
+            local function npcOff() return DBVal("showFriendlyNPCs") == false end
 
             local _, ShowNPCCogPopup = EllesmereUI.BuildCogPopup({
                 title = "Friendly NPC Settings",
@@ -4196,6 +4196,7 @@ initFrame:SetScript("OnEvent", function(self)
                     if cogPopup._gDD._invalidateMenu then cogPopup._gDD._invalidateMenu() end
                     cogPopup._gDD:Show()
                 end
+                cogPopup._gLabel:SetText(EllesmereUI.L(opts.growthLabel or "Grow"))
                 cogPopup._gLabel:Show()
             else
                 cogPopup._growthGet = nil
@@ -4816,6 +4817,22 @@ initFrame:SetScript("OnEvent", function(self)
                         UpdatePreview()
                     end
                 end
+                -- Extra Text: its left / center / right anchor lives in the cog
+                -- (reuses the popup's dropdown row, relabelled "Alignment").
+                if slotKey == "textSlotExtra" then
+                    cogOpts.growthLabel = "Alignment"
+                    cogOpts.growthValues = {
+                        { value = "left",   label = EllesmereUI.L("Left")   },
+                        { value = "center", label = EllesmereUI.L("Center") },
+                        { value = "right",  label = EllesmereUI.L("Right")  },
+                    }
+                    cogOpts.growthGet = function() return DBVal("textSlotExtraAlign") or defaults.textSlotExtraAlign end
+                    cogOpts.growthSet = function(v)
+                        DB().textSlotExtraAlign = v
+                        ns.RefreshAllSettings()
+                        UpdatePreview()
+                    end
+                end
                 ShowCogPopup(self, cogOpts)
             end)
             EllesmereUI.RegisterWidgetRefresh(function()
@@ -4911,8 +4928,8 @@ initFrame:SetScript("OnEvent", function(self)
         MakeTextColorSwatch(textRow2, "_rightRegion", "textSlotCenter")
         MakeTextCogIcon(textRow2, "_rightRegion", "textSlotCenter", "Center Text")
 
-        -- Row 3: Extra Text | Extra Text Alignment (like the unit frames'
-        -- Extra Text: any text element, anchored left / center / right).
+        -- Row 3: Extra Text (any text element; its left / center / right
+        -- alignment is set in the Extra Text cog popup).
         textRow3, h = W:DualRow(parent, y,
             { type="dropdown", text="Extra Text", values=textElementValues,
               getValue=function() return DBVal("textSlotExtra") or defaults.textSlotExtra end,
@@ -4926,17 +4943,7 @@ initFrame:SetScript("OnEvent", function(self)
                   if reason then return reason end
                   if ns.IsComboHealthText(k) and DBVal("textSlotCenter") == "enemyName" then return "Disabled when Enemy Name is centered on the health bar due to overlapping text" end
               end },
-            { type="dropdown", text="Extra Text Alignment",
-              values={ left = "Left", center = "Center", right = "Right" },
-              order={ "left", "center", "right" },
-              getValue=function() return DBVal("textSlotExtraAlign") or defaults.textSlotExtraAlign end,
-              setValue=function(v)
-                  DB().textSlotExtraAlign = v
-                  ns.RefreshAllSettings()
-                  UpdatePreview(); EllesmereUI:RefreshPage()
-              end,
-              disabled=function() return (DBVal("textSlotExtra") or defaults.textSlotExtra) == "none" end,
-              disabledTooltip="This option requires a text to be assigned", rawTooltip=true });  y = y - h
+            { type="label", text="" });  y = y - h
         MakeTextColorSwatch(textRow3, "_leftRegion", "textSlotExtra")
         MakeTextCogIcon(textRow3, "_leftRegion", "textSlotExtra", "Extra Text")
 

@@ -2623,7 +2623,8 @@ ns.FindTBBChild = FindChild
 --  AssignFramesToConfigs
 --
 --  Pairs each tracked-bar config to AT MOST ONE BuffBarCooldownViewer frame,
---  consuming every frame once so two configs can never mirror the same frame.
+--  consuming every frame once so two configs can never mirror the same frame
+--  (except Pass 4: configs tracking the exact same spell share it).
 --  This is the fix for multi-variant spells like Eclipse: Solar and Lunar
 --  expose sibling frames that SHARE one cooldownInfo (linkedSpellIDs lists both
 --  variants), so per-config FindChild() greedily binds BOTH configs to whichever
@@ -2747,6 +2748,24 @@ local function AssignFramesToConfigs(bars)
                 if not consumed[frame] and MatchFrameToConfig(frame, cfg) then
                     assignment[cfg] = frame
                     consumed[frame] = true
+                    break
+                end
+            end
+        end
+    end
+
+    -- Pass 4: duplicates. Several bars may track the very same spell; once
+    -- every config had its chance at an unconsumed frame, a still-unpaired
+    -- config shares a frame another config already reads, but only on an
+    -- exact identity match (so Eclipse-style siblings never cross-bind).
+    -- Bars only read the frame, so sharing it is safe.
+    for _, cfg in ipairs(bars) do
+        if not assignment[cfg] and cfg.trackType ~= "cooldown" then
+            for i = 1, #frames do
+                local frame = frames[i]
+                local sid = _tbbFrameSID[frame]
+                if consumed[frame] and sid and CfgWantsSID(cfg, sid) then
+                    assignment[cfg] = frame
                     break
                 end
             end

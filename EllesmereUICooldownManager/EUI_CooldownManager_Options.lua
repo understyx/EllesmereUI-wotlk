@@ -2424,8 +2424,6 @@ initFrame:SetScript("OnEvent", function(self)
         local function MakeSpellItem(sp)
             -- Every spell here came from BuffBarCooldownViewer enumeration,
             -- so it's by definition tracked. No popup needed.
-            -- Check if spell is already on another Tracking Bar
-            local usedOnBar = ns.SpellUsedOnAnyOtherTBB and ns.SpellUsedOnAnyOtherTBB(sp.spellID, nil)
             local isSelected = not barCfg.popularKey and not barCfg.spellIDs
                              and barCfg.trackType ~= "cooldown"
                              and barCfg.spellID and barCfg.spellID > 0 and barCfg.spellID == sp.spellID
@@ -2460,21 +2458,8 @@ initFrame:SetScript("OnEvent", function(self)
             hl:SetAllPoints()
             hl:SetTexture(1, 1, 1, isSelected and 0.12 or 0)
 
-            -- Gray out if already used on another bar
-            if usedOnBar and not isSelected then
-                lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
-                ico:SetDesaturated(true); ico:SetAlpha(0.4)
-                item:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(item, EllesmereUI.Lf("Already assigned to %s", EllesmereUI.L(usedOnBar)))
-                    hl:SetTexture(1, 1, 1, hlA * 0.3); hl:SetAlpha(1)
-                end)
-                item:SetScript("OnLeave", function()
-                    EllesmereUI.HideWidgetTooltip()
-                    hl:SetAlpha(0)
-                end)
-                mH = mH + ITEM_H
-                return
-            end
+            -- No gray-out for spells on other Tracking Bars: several bars may
+            -- track the same spell (AssignTBBFramesToConfigs shares the frame).
 
             -- Tracked-but-untalented bar spells (no live BuffBar frame) stay
             -- fully clickable but render desaturated with a hint, matching the
@@ -2574,9 +2559,6 @@ initFrame:SetScript("OnEvent", function(self)
             mH = mH + 20
 
             local function MakeCooldownItem(sp)
-                -- Gray-out check is scoped to OTHER cooldown-tracking bars:
-                -- a buff bar for the same spell never blocks this pick.
-                local usedOnBar = ns.SpellUsedOnAnyOtherTBB and ns.SpellUsedOnAnyOtherTBB(sp.spellID, nil, "cooldown")
                 local isSelected = barCfg.trackType == "cooldown"
                                  and not barCfg.popularKey and not barCfg.spellIDs
                                  and barCfg.spellID and barCfg.spellID > 0 and barCfg.spellID == sp.spellID
@@ -2611,21 +2593,6 @@ initFrame:SetScript("OnEvent", function(self)
                 hl:SetAllPoints()
                 hl:SetTexture(1, 1, 1, isSelected and 0.12 or 0)
 
-                -- Gray out if already used on another cooldown-tracking bar
-                if usedOnBar and not isSelected then
-                    lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
-                    ico:SetDesaturated(true); ico:SetAlpha(0.4)
-                    item:SetScript("OnEnter", function()
-                        EllesmereUI.ShowWidgetTooltip(item, EllesmereUI.Lf("Already assigned to %s", EllesmereUI.L(usedOnBar)))
-                        hl:SetTexture(1, 1, 1, hlA * 0.3); hl:SetAlpha(1)
-                    end)
-                    item:SetScript("OnLeave", function()
-                        EllesmereUI.HideWidgetTooltip()
-                        hl:SetAlpha(0)
-                    end)
-                    mH = mH + ITEM_H
-                    return
-                end
 
                 -- Untalented catalog spells stay clickable but render
                 -- desaturated with a hint, matching the buff rows above.
@@ -13089,9 +13056,9 @@ initFrame:SetScript("OnEvent", function(self)
                 local label = EllesmereUI.L((slot == 13) and "Trinket Slot 1" or "Trinket Slot 2")
                 local tex = itemID and C_Item.GetItemIconByID(itemID)
                 local isAdded = alreadyOnBar[negSlot]
-                -- Only gray out if it's already on THIS bar. Presets on OTHER
-                -- bars stay claimable -- AddTrackedSpell auto-moves them, exactly
-                -- like regular spells.
+                -- Only gray out if it's already on THIS bar. Trinket slots on
+                -- OTHER bars stay claimable -- AddTrackedSpell moves them (one
+                -- shared frame per slot).
                 local otherBarName = not isAdded and usedOnOtherBar[negSlot]
                 local isDisabled = isAdded
 
@@ -13156,7 +13123,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local rTex = C_Spell.GetSpellTexture(rSid)
                 local isAdded = alreadyOnBar[rSid]
                 local rOtherBar = not isAdded and usedOnOtherBar[rSid]
-                local rIsDisabled = isAdded  -- other bars stay claimable (auto-move)
+                local rIsDisabled = isAdded  -- other bars never block (multi-bar)
                 local ri = EllesmereUI.SafeCreateFrame("Button", nil, inner)
                 ri:SetHeight(ITEM_H)
                 ri:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
@@ -13280,7 +13247,7 @@ initFrame:SetScript("OnEvent", function(self)
                         local pID = entry.id
                         local isAdded = alreadyOnBar[pID]
                         local pOtherBar = not isAdded and usedOnOtherBar[pID]
-                        local pIsDisabled = isAdded  -- other bars stay claimable (auto-move)
+                        local pIsDisabled = isAdded  -- other bars never block (multi-bar)
 
                         local si = EllesmereUI.SafeCreateFrame("Button", nil, subInner)
                         si:SetHeight(SUB_ITEM_H)
@@ -13530,7 +13497,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Check if this spell is already on THIS bar (only gray-out we
             -- still do for CD/util/buff custom bars). Spells on OTHER bars
-            -- are always claimable -- AddTrackedSpell auto-moves them.
+            -- can be added too -- a spell may sit on any number of bars.
             local onThisBar = not isDisabled and excludeSet
                 and (excludeSet[sp.cdID] or excludeSet[sp.spellID])
 

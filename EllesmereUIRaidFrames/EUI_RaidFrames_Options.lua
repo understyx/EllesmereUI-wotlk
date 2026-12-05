@@ -762,7 +762,7 @@ initFrame:SetScript("OnEvent", function(self)
 
                 local frames = ns.PvActiveFrames()
                 local s = (ns.PvEffectiveProfile and ns.PvEffectiveProfile()) or db.profile
-                for i = 1, 20 do
+                for i = 1, (ns._PV_RAID_COUNT or 25) do
                     local f = frames[i]
                     if f and f._health then
                         ns._healthAnimState[i] = {
@@ -1694,7 +1694,7 @@ initFrame:SetScript("OnEvent", function(self)
                 wipe(ns._powerAnimState)
 
                 local frames = ns.PvActiveFrames()
-                for i = 1, 20 do
+                for i = 1, (ns._PV_RAID_COUNT or 25) do
                     local f = frames[i]
                     if f and f._power and f._power:IsShown() then
                         local cur = f._powerPct or (50 + math.random(50))

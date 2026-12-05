@@ -585,6 +585,20 @@ local _trinketProcBarKey  = nil
 -- Checked by ResolveCDIDToBar BEFORE the sid-level map so the cd-level claim
 -- outranks a whole-pair sid claim.
 local _divertedBuffCdIDs  = {}
+-- Multi-bar placement: every visible bar that claims a spell, not just the
+-- priority winner above. Keyed per diversion map (variant-expanded spellID ->
+-- { [barKey] = true }) plus a cooldownID-level set for cd-claims. The winner
+-- receives the primary viewer frame; each other bar gets a mirror adapter
+-- (ns.CompatAcquireMirror). Ghost bars never enter these sets.
+local _allClaimsBySid = {
+    [_divertedSpellsBuff] = {},
+    [_divertedSpellsDebuff] = {},
+    [_divertedSpellsCD] = {},
+}
+local _allClaimsByCdID = {}
+local _anyMultiClaim = false
+local CollectMirrorBars  -- defined after ResolveCDIDToBar
+ns._divertedBuffCdIDs = _divertedBuffCdIDs
 ns._divertedSpellsBuff = _divertedSpellsBuff
 ns._divertedSpellsDebuff = _divertedSpellsDebuff
 ns._divertedSpellsCD   = _divertedSpellsCD
@@ -614,9 +628,12 @@ local _routeMapBuilt = false
 --- This enables cross-routing between default bars (e.g. Lay on Hands in
 --- Essential viewer routed to utility bar via utility.assignedSpells).
 ---
---- Priority for collisions (rare under the 1-spell-per-bar invariant):
+--- Priority for collisions (a spell placed on several bars):
 ---   ghost bars (lowest) -> custom buff -> custom CD/util -> default bars
 ---   (highest). Later passes overwrite earlier via preserveExisting=false.
+---
+--- The priority winner receives the primary viewer frame; every other
+--- visible bar claiming the spell gets a mirror adapter (CollectMirrorBars).
 ---
 --- Family split: each bar writes to either _divertedSpellsBuff (buff
 --- family) or _divertedSpellsCD (non-buff family). This prevents a
@@ -630,6 +647,9 @@ function ns.RebuildSpellRouteMap()
     wipe(_divertedSpellsDebuff)
     wipe(_divertedSpellsCD)
     wipe(_divertedBuffCdIDs)
+    for _, claims in pairs(_allClaimsBySid) do wipe(claims) end
+    wipe(_allClaimsByCdID)
+    _anyMultiClaim = false
     _trinketProcBarKey = nil
     _routeMapBuilt = false
 
@@ -641,6 +661,40 @@ function ns.RebuildSpellRouteMap()
 
     local IsBuffFamily = ns.IsBarBuffFamily
 
+    -- Record a claim in both the winner map and the all-claims set. Ghost
+    -- bars only take part in the winner map (hidden always wins there).
+    local variantScratch = {}
+    local function Claim(map, sid, bd)
+        SVV(map, sid, bd.key, false)
+        if bd.isGhostBar then return end
+        local all = _allClaimsBySid[map]
+        wipe(variantScratch)
+        SVV(variantScratch, sid, true, false)
+        for vid in pairs(variantScratch) do
+            local set = all[vid]
+            if not set then
+                set = {}
+                all[vid] = set
+            end
+            if not set[bd.key] then
+                set[bd.key] = true
+                if next(set, next(set)) ~= nil then _anyMultiClaim = true end
+            end
+        end
+    end
+    local function ClaimCdID(cdID, bd)
+        _divertedBuffCdIDs[cdID] = bd.key
+        local set = _allClaimsByCdID[cdID]
+        if not set then
+            set = {}
+            _allClaimsByCdID[cdID] = set
+        end
+        if not set[bd.key] then
+            set[bd.key] = true
+            if next(set, next(set)) ~= nil then _anyMultiClaim = true end
+        end
+    end
+
     local function CollectDiversionsFor(bd)
         local sd = ns.GetBarSpellData(bd.key)
         if not sd or not sd.assignedSpells then return end
@@ -650,7 +704,7 @@ function ns.RebuildSpellRouteMap()
             or _divertedSpellsCD
         for _, sid in ipairs(sd.assignedSpells) do
             if type(sid) == "number" and sid > 0 then
-                SVV(targetMap, sid, bd.key, false)
+                Claim(targetMap, sid, bd)
             elseif ns.IsTrinketProcMarker and ns.IsTrinketProcMarker(sid) then
                 -- Equipment procs come from the buff viewer; on a cooldown-
                 -- type bar they are hosted exactly like any other routed buff.
@@ -674,7 +728,7 @@ function ns.RebuildSpellRouteMap()
                     if type(sid) == "number" and sid > 0 then
                         local auraMap = bd.barType == "debuffs"
                             and _divertedSpellsDebuff or _divertedSpellsBuff
-                        SVV(auraMap, sid, bd.key, false)
+                        Claim(auraMap, sid, bd)
                     elseif bd.barType == "buffs" and ns.IsTrinketProcMarker
                        and ns.IsTrinketProcMarker(sid) then
                         _trinketProcBarKey = bd.key
@@ -686,7 +740,7 @@ function ns.RebuildSpellRouteMap()
             local claims = sd and ns.CollectCdClaimSet(sd)
             if claims then
                 for cdID in pairs(claims) do
-                    _divertedBuffCdIDs[cdID] = bd.key
+                    ClaimCdID(cdID, bd)
                 end
             end
         end
@@ -740,7 +794,7 @@ function ns.RebuildSpellRouteMap()
                     local isCustomHosted = sd.customSpellIDs
                         and sd.customSpellIDs[sid]
                     if type(sid) == "number" and sid > 0 and not isCustomHosted then
-                        SVV(_divertedSpellsBuff, sid, bd.key, false)
+                        Claim(_divertedSpellsBuff, sid, bd)
                     end
                 end
             end
@@ -754,7 +808,7 @@ function ns.RebuildSpellRouteMap()
             local claims = sd and ns.CollectCdClaimSet(sd)
             if claims then
                 for cdID in pairs(claims) do
-                    _divertedBuffCdIDs[cdID] = bd.key
+                    ClaimCdID(cdID, bd)
                 end
             end
         end
@@ -769,7 +823,7 @@ function ns.RebuildSpellRouteMap()
             if sd and sd.hostedDebuffSpellIDs then
                 for sid in pairs(sd.hostedDebuffSpellIDs) do
                     if type(sid) == "number" and sid > 0 then
-                        SVV(_divertedSpellsDebuff, sid, bd.key, false)
+                        Claim(_divertedSpellsDebuff, sid, bd)
                     end
                 end
             end
@@ -897,6 +951,84 @@ local function ResolveCDIDToBar(cdID, viewerDefaultBar)
     return routedBar
 end
 ns.ResolveCDIDToBar = ResolveCDIDToBar
+
+--- Extra bars (beyond the primary route) that a viewer frame's spell is also
+--- placed on. Same family rules as CategorizeFrame / the CD path: buff-viewer
+--- frames may land on buff-family or CD/util (hosted) bars, debuff frames on
+--- debuff or CD/util bars, cooldown frames on CD/util bars only. A spell whose
+--- primary route is a ghost bar is hidden everywhere. Returns a reused array.
+local _mirrorBars = {}
+local _mirrorSeenBars = {}
+local function AddMirrorCandidates(set, primary)
+    if not set then return end
+    for bk in pairs(set) do
+        if bk ~= primary and not _mirrorSeenBars[bk] then
+            _mirrorSeenBars[bk] = true
+            _mirrorBars[#_mirrorBars + 1] = bk
+        end
+    end
+end
+
+local function MirrorBarAccepts(bk, viewerDefaultBar)
+    local bd = barDataByKey[bk]
+    if not bd or not bd.enabled or bd.isGhostBar then return false end
+    local t = bd.barType or bk
+    local isBuffBar = (t == "buffs" or t == "custom_buff")
+    local isDebuffBar = (t == "debuffs")
+    if viewerDefaultBar == "buffs" then return not isDebuffBar end
+    if viewerDefaultBar == "debuffs" then return not isBuffBar end
+    return not isBuffBar and not isDebuffBar
+end
+
+CollectMirrorBars = function(frame, viewerDefaultBar)
+    wipe(_mirrorBars)
+    wipe(_mirrorSeenBars)
+    local cdID = frame.cooldownID
+    if not cdID or frame._mirrorBarKey then return _mirrorBars end
+    local primary = ResolveCDIDToBar(cdID, viewerDefaultBar)
+    local pbd = primary and barDataByKey[primary]
+    if pbd and pbd.isGhostBar then return _mirrorBars end
+
+    local map = viewerDefaultBar == "buffs" and _divertedSpellsBuff
+        or viewerDefaultBar == "debuffs" and _divertedSpellsDebuff
+        or _divertedSpellsCD
+    local all = _allClaimsBySid[map]
+    if viewerDefaultBar == "buffs" then
+        AddMirrorCandidates(_allClaimsByCdID[cdID], primary)
+    end
+    local RVV = ns.ResolveVariantValue
+    local gci = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
+    local info = gci and gci(cdID)
+    if RVV and info then
+        local s1 = RVV(all, info.spellID)
+        local s2 = RVV(all, info.overrideSpellID)
+        AddMirrorCandidates(s1, primary)
+        AddMirrorCandidates(s2, primary)
+        -- linkedSpellIDs are a fallback only, exactly like ResolveCDIDToBar:
+        -- sibling slots (Eclipse) share them and must not cross-mirror.
+        if not s1 and not s2 and info.linkedSpellIDs then
+            for _, lid in ipairs(info.linkedSpellIDs) do
+                local sl = RVV(all, lid)
+                if sl then
+                    AddMirrorCandidates(sl, primary)
+                    break
+                end
+            end
+        end
+    end
+
+    -- Drop bars this frame's family cannot render on (compact in place).
+    local n = 0
+    for i = 1, #_mirrorBars do
+        local bk = _mirrorBars[i]
+        if MirrorBarAccepts(bk, viewerDefaultBar) then
+            n = n + 1
+            _mirrorBars[n] = bk
+        end
+    end
+    for i = #_mirrorBars, n + 1, -1 do _mirrorBars[i] = nil end
+    return _mirrorBars
+end
 ns._cdidRouteMap = _cdidRouteMap
 
 -------------------------------------------------------------------------------
@@ -3278,7 +3410,7 @@ local function CategorizeFrame(frame, viewerBarKey)
     -- viewerBarKey, the viewer this frame came from). Always returns a
     -- valid bar key for any non-nil cdID.
     local cdID = frame.cooldownID
-    local claimBarKey = ResolveCDIDToBar(cdID, viewerBarKey)
+    local claimBarKey = frame._mirrorBarKey or ResolveCDIDToBar(cdID, viewerBarKey)
     if claimBarKey then
         local claimBD = barDataByKey[claimBarKey]
         local claimType = claimBD and claimBD.barType or claimBarKey
@@ -5069,337 +5201,356 @@ local function CollectAndReanchor()
     ---------------------------------------------------------------------------
     --  PHASE 1: Enumerate all viewers, split into buff vs CD/utility paths
     ---------------------------------------------------------------------------
-    for viewerName, defaultBarKey in pairs(VIEWER_TO_BAR) do
-        local viewer = _G[viewerName]
-        if viewer and viewer.itemFramePool and viewer.itemFramePool.EnumerateActive then
-            local isBuff = (defaultBarKey == "buffs" or defaultBarKey == "debuffs")
-            for frame in viewer.itemFramePool:EnumerateActive() do
-                if IsFrameIncluded(frame) then
-                    allActiveFrames[frame] = true
+    -- Route one viewer frame (primary adapter or a per-bar mirror) into
+    -- barLists / cdFrames. Mirrors carry _mirrorBarKey, which pins their
+    -- target bar in CategorizeFrame / the CD path below.
+    local function ProcessViewerFrame(frame, defaultBarKey, isBuff)
+        if IsFrameIncluded(frame) then
+            allActiveFrames[frame] = true
 
-                    if isBuff then
-                        -- Pooled viewer frames can change routes and settings between
-                        -- passes. Active-only marks are recomputed below for a hosted
-                        -- live aura; clearing here guarantees an unhosted/inactive frame
-                        -- is never held invisible by its previous assignment.
-                        frame._hostedActiveHidden = nil
-                        frame._hostedActiveDesat = nil
-                        frame._hostedActiveShift = nil
-                        -------------------------------------------------------
-                        --  BUFF PATH: CategorizeFrame + dedup
-                        -------------------------------------------------------
-                        local targetBar, displaySID, baseSID = CategorizeFrame(frame, defaultBarKey)
-                        -- The synthetic WotLK debuff viewer is a catalog, not an
-                        -- auto-populated Blizzard layout. Only explicitly picked
-                        -- entries belong on the default Debuffs bar; custom-bar
-                        -- and hosted routes already resolve away from this key.
-                        if (defaultBarKey == "buffs" or defaultBarKey == "debuffs")
-                           and targetBar == defaultBarKey then
-                            local dsd = ns.GetBarSpellData(defaultBarKey)
-                            local picked = dsd and dsd.assignedSpells
-                                and ns.FindVariantIndexInList
-                                and ns.FindVariantIndexInList(dsd.assignedSpells, displaySID)
-                            if not picked and dsd and dsd.assignedSpells
-                               and ns.FindVariantIndexInList and frame.cooldownID
-                               and C_CooldownViewer
-                               and C_CooldownViewer.GetCooldownViewerCooldownInfo then
-                                local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(frame.cooldownID)
-                                for _, linkedID in ipairs((info and info.linkedSpellIDs) or {}) do
-                                    if ns.FindVariantIndexInList(dsd.assignedSpells, linkedID) then
-                                        picked = true
-                                        break
-                                    end
-                                end
+            if isBuff then
+                -- Pooled viewer frames can change routes and settings between
+                -- passes. Active-only marks are recomputed below for a hosted
+                -- live aura; clearing here guarantees an unhosted/inactive frame
+                -- is never held invisible by its previous assignment.
+                frame._hostedActiveHidden = nil
+                frame._hostedActiveDesat = nil
+                frame._hostedActiveShift = nil
+                -------------------------------------------------------
+                --  BUFF PATH: CategorizeFrame + dedup
+                -------------------------------------------------------
+                local targetBar, displaySID, baseSID = CategorizeFrame(frame, defaultBarKey)
+                -- The synthetic WotLK debuff viewer is a catalog, not an
+                -- auto-populated Blizzard layout. Only explicitly picked
+                -- entries belong on the default Debuffs bar; custom-bar
+                -- and hosted routes already resolve away from this key.
+                if (defaultBarKey == "buffs" or defaultBarKey == "debuffs")
+                   and targetBar == defaultBarKey then
+                    local dsd = ns.GetBarSpellData(defaultBarKey)
+                    local picked = dsd and dsd.assignedSpells
+                        and ns.FindVariantIndexInList
+                        and ns.FindVariantIndexInList(dsd.assignedSpells, displaySID)
+                    if not picked and dsd and dsd.assignedSpells
+                       and ns.FindVariantIndexInList and frame.cooldownID
+                       and C_CooldownViewer
+                       and C_CooldownViewer.GetCooldownViewerCooldownInfo then
+                        local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(frame.cooldownID)
+                        for _, linkedID in ipairs((info and info.linkedSpellIDs) or {}) do
+                            if ns.FindVariantIndexInList(dsd.assignedSpells, linkedID) then
+                                picked = true
+                                break
                             end
-                            if not picked and defaultBarKey == "buffs"
-                               and ns.IsCDMTrinketProcCooldownID
-                               and ns.IsCDMTrinketProcCooldownID(frame.cooldownID)
-                               and dsd and dsd.assignedSpells
-                               and ns.IsTrinketProcMarker then
-                                for _, assignedID in ipairs(dsd.assignedSpells) do
-                                    if ns.IsTrinketProcMarker(assignedID) then
-                                        picked = true
-                                        break
-                                    end
-                                end
-                            end
-                            if not picked then targetBar = nil end
                         end
-                        if targetBar and displaySID and displaySID > 0 then
-                            local barSeen = seenSpell[targetBar]
-                            if not barSeen then barSeen = {}; seenSpell[targetBar] = barSeen end
-                            local dedupKey = frame.cooldownID
-                            if dedupKey and not barSeen[dedupKey] then
-                                if type(frame.IsShown) ~= "function" or frame:IsShown() then
-                                    -- Active buff: route Blizzard's real frame.
-                                    local tbd = barDataByKey[targetBar]
-                                    -- Debuffs are an always-visible family. Clear any
-                                    -- hosted-buff visibility marks left on a pooled frame
-                                    -- before routing it to either a debuff or CD/util bar.
-                                    if defaultBarKey == "debuffs" then
-                                        local wasHidden = frame._hostedActiveHidden
-                                            or frame._hostedActiveShift
-                                        frame._hostedActiveHidden = nil
-                                        frame._hostedActiveDesat = nil
-                                        frame._hostedActiveShift = nil
-                                        if wasHidden then frame:SetAlpha(1) end
-                                    end
-                                    -- These marks belong only to a currently-active hosted
-                                    -- aura. Clear them on every collection pass so moving the
-                                    -- aura back to a buff-family bar (or changing the option)
-                                    -- cannot leave stale visibility styling on the pooled frame.
-                                    local hostedActiveVis
-                                    if tbd and tbd.barType ~= "buffs"
-                                       and tbd.barType ~= "debuffs"
-                                       and tbd.barType ~= "custom_buff" then
-                                        -- "Visibility When" is one condition/effect choice.
-                                        -- Legacy missing-state values remain unchanged; the
-                                        -- active-state variants are encoded in the same key so
-                                        -- existing profiles need no migration.
-                                        local sdAV = ns.GetBarSpellData(targetBar)
-                                        -- Resolve through the matching placeholder identity.
-                                        -- A never-before-decorated live viewer frame does not
-                                        -- have _isBuffViewerFrame yet, while the placeholder's
-                                        -- explicit family/cooldownID is sufficient even on the
-                                        -- very first collection pass (including c<cooldownID>
-                                        -- collision-scoped settings).
-                                        local phAV = GetOrCreatePlaceholderFrame(
-                                            targetBar, displaySID, nil)
-                                        phAV._hostedAuraFamily = defaultBarKey
-                                        phAV.cooldownID = dedupKey
-                                        local ssAV = ns.ResolveSpellSettings(phAV,
-                                            displaySID, sdAV, targetBar)
-                                        -- Buff and debuff auras hosted here share the
-                                        -- optional active-state styling.
-                                        local av = ns.GetHostedAuraVisibility(ssAV,
-                                            defaultBarKey == "debuffs")
-                                        if av ~= "show" then hostedActiveVis = av end
-                                        local wasHostedHidden = frame._hostedActiveHidden
-                                            or frame._hostedActiveShift
-                                        EnsureHostedVisibilityAlphaHook(frame)
-                                        frame._hostedActiveHidden = (hostedActiveVis == "hidden") or nil
-                                        frame._hostedActiveDesat = (hostedActiveVis == "desaturated") or nil
-                                        frame._hostedActiveShift = (hostedActiveVis == "hiddenShift") or nil
-                                        if frame._hostedActiveHidden or frame._hostedActiveShift then
-                                            frame:SetAlpha(0)
-                                        elseif wasHostedHidden then
-                                            frame:SetAlpha(1)
-                                        end
-                                        -- HOSTED buff on a CD/util bar: push the real frame into the
-                                        -- CD pipeline (cdFrames) so Phase 3 sorts it with cooldowns by
-                                        -- assignedSpells position and draws its native swipe. FC.spellID
-                                        -- is set here (the buff path doesn't otherwise); it then enters
-                                        -- _globalClaimSet (built from cdFrames) so Phase 3 never injects
-                                        -- a duplicate. Phase 4 still treats it hands-off (viewerFrame).
-                                        -- Keep an empty destination list for Shift Icons too,
-                                        -- so Phase 3 clears any icon refs/layout count left by
-                                        -- the preceding state (also on the first post-login pass).
+                    end
+                    if not picked and defaultBarKey == "buffs"
+                       and ns.IsCDMTrinketProcCooldownID
+                       and ns.IsCDMTrinketProcCooldownID(frame.cooldownID)
+                       and dsd and dsd.assignedSpells
+                       and ns.IsTrinketProcMarker then
+                        for _, assignedID in ipairs(dsd.assignedSpells) do
+                            if ns.IsTrinketProcMarker(assignedID) then
+                                picked = true
+                                break
+                            end
+                        end
+                    end
+                    if not picked then targetBar = nil end
+                end
+                if targetBar and displaySID and displaySID > 0 then
+                    local barSeen = seenSpell[targetBar]
+                    if not barSeen then barSeen = {}; seenSpell[targetBar] = barSeen end
+                    local dedupKey = frame.cooldownID
+                    if dedupKey and not barSeen[dedupKey] then
+                        if type(frame.IsShown) ~= "function" or frame:IsShown() then
+                            -- Active buff: route Blizzard's real frame.
+                            local tbd = barDataByKey[targetBar]
+                            -- Debuffs are an always-visible family. Clear any
+                            -- hosted-buff visibility marks left on a pooled frame
+                            -- before routing it to either a debuff or CD/util bar.
+                            if defaultBarKey == "debuffs" then
+                                local wasHidden = frame._hostedActiveHidden
+                                    or frame._hostedActiveShift
+                                frame._hostedActiveHidden = nil
+                                frame._hostedActiveDesat = nil
+                                frame._hostedActiveShift = nil
+                                if wasHidden then frame:SetAlpha(1) end
+                            end
+                            -- These marks belong only to a currently-active hosted
+                            -- aura. Clear them on every collection pass so moving the
+                            -- aura back to a buff-family bar (or changing the option)
+                            -- cannot leave stale visibility styling on the pooled frame.
+                            local hostedActiveVis
+                            if tbd and tbd.barType ~= "buffs"
+                               and tbd.barType ~= "debuffs"
+                               and tbd.barType ~= "custom_buff" then
+                                -- "Visibility When" is one condition/effect choice.
+                                -- Legacy missing-state values remain unchanged; the
+                                -- active-state variants are encoded in the same key so
+                                -- existing profiles need no migration.
+                                local sdAV = ns.GetBarSpellData(targetBar)
+                                -- Resolve through the matching placeholder identity.
+                                -- A never-before-decorated live viewer frame does not
+                                -- have _isBuffViewerFrame yet, while the placeholder's
+                                -- explicit family/cooldownID is sufficient even on the
+                                -- very first collection pass (including c<cooldownID>
+                                -- collision-scoped settings).
+                                local phAV = GetOrCreatePlaceholderFrame(
+                                    targetBar, displaySID, nil)
+                                phAV._hostedAuraFamily = defaultBarKey
+                                phAV.cooldownID = dedupKey
+                                local ssAV = ns.ResolveSpellSettings(phAV,
+                                    displaySID, sdAV, targetBar)
+                                -- Buff and debuff auras hosted here share the
+                                -- optional active-state styling.
+                                local av = ns.GetHostedAuraVisibility(ssAV,
+                                    defaultBarKey == "debuffs")
+                                if av ~= "show" then hostedActiveVis = av end
+                                local wasHostedHidden = frame._hostedActiveHidden
+                                    or frame._hostedActiveShift
+                                EnsureHostedVisibilityAlphaHook(frame)
+                                frame._hostedActiveHidden = (hostedActiveVis == "hidden") or nil
+                                frame._hostedActiveDesat = (hostedActiveVis == "desaturated") or nil
+                                frame._hostedActiveShift = (hostedActiveVis == "hiddenShift") or nil
+                                if frame._hostedActiveHidden or frame._hostedActiveShift then
+                                    frame:SetAlpha(0)
+                                elseif wasHostedHidden then
+                                    frame:SetAlpha(1)
+                                end
+                                -- HOSTED buff on a CD/util bar: push the real frame into the
+                                -- CD pipeline (cdFrames) so Phase 3 sorts it with cooldowns by
+                                -- assignedSpells position and draws its native swipe. FC.spellID
+                                -- is set here (the buff path doesn't otherwise); it then enters
+                                -- _globalClaimSet (built from cdFrames) so Phase 3 never injects
+                                -- a duplicate. Phase 4 still treats it hands-off (viewerFrame).
+                                -- Keep an empty destination list for Shift Icons too,
+                                -- so Phase 3 clears any icon refs/layout count left by
+                                -- the preceding state (also on the first post-login pass).
+                                if not cdFrames[targetBar] then cdFrames[targetBar] = {} end
+                                if hostedActiveVis ~= "hiddenShift" then
+                                    local cf = cdFrames[targetBar]
+                                    cf[#cf + 1] = frame
+                                    local fc = FC(frame)
+                                    fc.barKey = targetBar
+                                    fc.spellID = baseSID or displaySID
+                                    -- Hosted buff: Phase 3 ranks it by its hosted
+                                    -- MARKER slot, independent of the same spell's
+                                    -- cooldown entry on this bar.
+                                    fc.isHostedBuff = true
+                                end
+                            else
+                                if not barLists[targetBar] then barLists[targetBar] = {} end
+                                barLists[targetBar][#barLists[targetBar] + 1] =
+                                    AcquireEntry(frame, displaySID, baseSID or displaySID, frame.layoutIndex or 0)
+                            end
+                            barSeen[dedupKey] = true
+                        else
+                            -- This buff is DISPLAYED in the viewer but currently OFF
+                            -- (Blizzard pools the frame but hides it). Use the frame's
+                            -- LIVE resolved spell (GetSpellID) for the icon/identity:
+                            -- cooldownInfo's override can point at a base spec spell with
+                            -- a generic icon (e.g. 137029 Holy Paladin) while GetSpellID is
+                            -- the real talent form the viewer shows (e.g. 432496 Holy
+                            -- Bulwark). If GetSpellID is unavailable, fall back to
+                            -- the cooldownInfo-resolved displaySID.
+                            local realSID = frame.GetSpellID and frame:GetSpellID()
+                            if type(realSID) ~= "number" or realSID <= 0 then
+                                -- Prefer the per-form id cached from earlier
+                                -- reads. Falling straight
+                                -- to displaySID collapses split-identity twins
+                                -- (Starweaver) onto the shared base spell: both
+                                -- placeholders get one icon AND one pooled
+                                -- frame key, so a slot vanishes in combat.
+                                realSID = (ns._cdmCleanSidByCDID and dedupKey
+                                    and ns._cdmCleanSidByCDID[dedupKey])
+                                    or displaySID
+                            elseif ns._cdmCleanSidByCDID and dedupKey then
+                                -- Inactive frame -> GetSpellID. Prime the shared cache
+                                -- (keyed by cooldownID) so the custom-buff picker/preview
+                                -- can resolve this spell to its live form. Done for ALL
+                                -- inactive buff frames, not just opted-in bars.
+                                ns._cdmCleanSidByCDID[dedupKey] = realSID
+                            end
+                            -- Always Show Buffs: draw OUR OWN placeholder icon for the
+                            -- inactive buff on the bar it routes to, when that bar has the
+                            -- toggle on. We never touch Blizzard's hidden frame, so nothing
+                            -- fights its hide state.
+                            local bd = barDataByKey[targetBar]
+                            local isDebuffFamily = (defaultBarKey == "debuffs")
+                            -- Effective Always Show for THIS buff: a per-icon
+                            -- override (ss.alwaysShow "on"/"off") beats the bar
+                            -- toggle. Lookup only when per-icon settings exist
+                            -- on the bar (zero added cost otherwise).
+                            -- "Keep Buffs in Same Place" (bd.hidePlaceholderIcon)
+                            -- reuses the Always-Show placeholder path: treat it as
+                            -- Always-Show internally (the two are mutually exclusive
+                            -- in the options). The placeholders it injects are then
+                            -- rendered invisible by the alpha-0 opacity passes.
+                            -- A hosted aura on a CD/util bar routes its optional inactive
+                            -- placeholder through the CD pipeline (Phase 3), not barLists.
+                            -- Buffs are active-only by default; debuffs always reserve the
+                            -- missing-state slot.
+                            local hostCD = bd and bd.barType ~= "buffs"
+                                and bd.barType ~= "debuffs" and bd.barType ~= "custom_buff"
+                            local showInactive = isDebuffFamily
+                                or (bd and not hostCD
+                                    and (bd.showInactiveBuffIcons or bd.hidePlaceholderIcon))
+                                or false
+                            -- Hosted "Visibility When Missing" (per-spell, BUFF
+                            -- family store; hosted entries never chain to bar
+                            -- tiers, so this can never come from Apply-to-Bar).
+                            -- Resolved via the pooled placeholder frame: its
+                            -- _isPlaceholderFrame flag routes the resolver to
+                            -- the buff store even when the real frame was never
+                            -- decorated this session (buff not yet active).
+                            -- See ns.GetHostedAuraVisibility. "show" /
+                            -- "desaturated" = coloured / grey placeholder;
+                            -- "hidden" = inject but render alpha-0 (slot stays
+                            -- reserved); "hiddenShift" = skip the injection so
+                            -- later icons close the gap (HideAllPlaceholders at
+                            -- the top of every collect already hid the pooled
+                            -- frame -- same outcome as Hidden on CD (Shift
+                            -- Icons) for cooldowns). Hosted debuffs take the
+                            -- same choice; their unset default is grey.
+                            local hostedMissingVis
+                            if hostCD then
+                                local phMV = GetOrCreatePlaceholderFrame(targetBar, realSID, nil)
+                                phMV._hostedAuraFamily = defaultBarKey
+                                local ssMV = ns.ResolveSpellSettings(phMV, realSID, ns.GetBarSpellData(targetBar), targetBar)
+                                local _, mv = ns.GetHostedAuraVisibility(ssMV, isDebuffFamily)
+                                -- "show" keeps the placeholder in full colour.
+                                hostedMissingVis = (mv == "show") and "saturated" or mv
+                                showInactive = (mv ~= "hiddenShift")
+                            end
+                            -- Per-icon Always-Show override (on/off) applies only in
+                            -- Always-Show mode. "Keep Buffs in Same Place" reserves
+                            -- EVERY tracked buff's slot, so a per-icon "off" must not
+                            -- punch a gap -- skip the override entirely in that mode.
+                            -- (For non-users hidePlaceholderIcon is false, so this is
+                            -- byte-identical to the original `if bd then`.)
+                            if bd and not bd.hidePlaceholderIcon and not isDebuffFamily then
+                                local sdAS = ns.GetBarSpellData(targetBar)
+                                -- Shared resolver: matches the stored key
+                                -- against the frame's full identity set
+                                -- (incl. GetCanonicalSpellIDForFrame, the
+                                -- id the picker keys settings by).
+                                local ssAS = ns.ResolveSpellSettings(frame, realSID, sdAS, targetBar)
+                                if ssAS then
+                                    if ssAS.alwaysShow == "on" then showInactive = true
+                                    elseif ssAS.alwaysShow == "off" then showInactive = false end
+                                end
+                            end
+                            if bd and bd.enabled and (bd.barType == "buffs"
+                                or bd.barType == "debuffs" or hostCD)
+                               and showInactive and hostedMissingVis ~= "hiddenShift"
+                               and targetBar ~= ns.FOCUSKICK_BAR_KEY
+                               and not ns._cdmSpecRebuildStale then
+                                -- Two displayed-but-inactive viewer items can resolve to the
+                                -- SAME live spell (split-form talents share one override
+                                -- target). They share one pooled placeholder frame, so guard
+                                -- against injecting that single frame twice (a second
+                                -- AcquireEntry reserves a phantom slot and over-sizes the
+                                -- bar). Dedup placeholders per bar by resolved spell.
+                                local phKey = "ph:" .. realSID
+                                if not barSeen[phKey] then
+                                    barSeen[phKey] = true
+                                    local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(realSID)
+                                    local ph = GetOrCreatePlaceholderFrame(targetBar, realSID, icon)
+                                    ph._hostedAuraFamily = defaultBarKey
+                                    -- Per-spell missing-visibility mark (our own
+                                    -- frame): "hidden" renders alpha-0 via the
+                                    -- opacity passes while the slot stays
+                                    -- reserved. nil for everyone else.
+                                    ph._missingHidden = (hostedMissingVis == "hidden") or nil
+                                    ph._hostedMissingSaturated =
+                                        (hostedMissingVis == "saturated") or nil
+                                    -- Missing debuffs on debuff bars, and hosted
+                                    -- auras set to Missing -> Desaturate, stay grey
+                                    -- regardless of the bar's inactive-buff
+                                    -- desaturation preference.
+                                    ph._forceInactiveDesaturated = (isDebuffFamily and not hostCD)
+                                        or hostedMissingVis == "desaturated" or nil
+                                    ph.layoutIndex = frame.layoutIndex or 0
+                                    -- Carry the viewer slot's cooldownID so the
+                                    -- drag-reorder sort can key this placeholder
+                                    -- by the STABLE id (the canonical spellID
+                                    -- drifts between ability/aura form across
+                                    -- active<->inactive; cooldownID does not).
+                                    ph.cooldownID = dedupKey
+                                    ph:Show()
+                                    -- realSID is the displayed/clean buff id (== the active
+                                    -- frame's canonical id and the per-icon settings key the
+                                    -- options menu writes), so the placeholder resolves the
+                                    -- same per-icon settings as the live buff.
+                                    if hostCD then
+                                        -- Hosted-buff placeholder -> CD pipeline (Phase 3);
+                                        -- FC.spellID lets Phase 3 slot it by assignedSpells
+                                        -- (via the hosted MARKER rank, like the live frame).
                                         if not cdFrames[targetBar] then cdFrames[targetBar] = {} end
-                                        if hostedActiveVis ~= "hiddenShift" then
-                                            local cf = cdFrames[targetBar]
-                                            cf[#cf + 1] = frame
-                                            local fc = FC(frame)
-                                            fc.barKey = targetBar
-                                            fc.spellID = baseSID or displaySID
-                                            -- Hosted buff: Phase 3 ranks it by its hosted
-                                            -- MARKER slot, independent of the same spell's
-                                            -- cooldown entry on this bar.
-                                            fc.isHostedBuff = true
-                                        end
+                                        local cf = cdFrames[targetBar]
+                                        cf[#cf + 1] = ph
+                                        local fc = FC(ph)
+                                        fc.barKey = targetBar
+                                        fc.spellID = realSID
+                                        fc.isHostedBuff = true
                                     else
                                         if not barLists[targetBar] then barLists[targetBar] = {} end
                                         barLists[targetBar][#barLists[targetBar] + 1] =
-                                            AcquireEntry(frame, displaySID, baseSID or displaySID, frame.layoutIndex or 0)
-                                    end
-                                    barSeen[dedupKey] = true
-                                else
-                                    -- This buff is DISPLAYED in the viewer but currently OFF
-                                    -- (Blizzard pools the frame but hides it). Use the frame's
-                                    -- LIVE resolved spell (GetSpellID) for the icon/identity:
-                                    -- cooldownInfo's override can point at a base spec spell with
-                                    -- a generic icon (e.g. 137029 Holy Paladin) while GetSpellID is
-                                    -- the real talent form the viewer shows (e.g. 432496 Holy
-                                    -- Bulwark). If GetSpellID is unavailable, fall back to
-                                    -- the cooldownInfo-resolved displaySID.
-                                    local realSID = frame.GetSpellID and frame:GetSpellID()
-                                    if type(realSID) ~= "number" or realSID <= 0 then
-                                        -- Prefer the per-form id cached from earlier
-                                        -- reads. Falling straight
-                                        -- to displaySID collapses split-identity twins
-                                        -- (Starweaver) onto the shared base spell: both
-                                        -- placeholders get one icon AND one pooled
-                                        -- frame key, so a slot vanishes in combat.
-                                        realSID = (ns._cdmCleanSidByCDID and dedupKey
-                                            and ns._cdmCleanSidByCDID[dedupKey])
-                                            or displaySID
-                                    elseif ns._cdmCleanSidByCDID and dedupKey then
-                                        -- Inactive frame -> GetSpellID. Prime the shared cache
-                                        -- (keyed by cooldownID) so the custom-buff picker/preview
-                                        -- can resolve this spell to its live form. Done for ALL
-                                        -- inactive buff frames, not just opted-in bars.
-                                        ns._cdmCleanSidByCDID[dedupKey] = realSID
-                                    end
-                                    -- Always Show Buffs: draw OUR OWN placeholder icon for the
-                                    -- inactive buff on the bar it routes to, when that bar has the
-                                    -- toggle on. We never touch Blizzard's hidden frame, so nothing
-                                    -- fights its hide state.
-                                    local bd = barDataByKey[targetBar]
-                                    local isDebuffFamily = (defaultBarKey == "debuffs")
-                                    -- Effective Always Show for THIS buff: a per-icon
-                                    -- override (ss.alwaysShow "on"/"off") beats the bar
-                                    -- toggle. Lookup only when per-icon settings exist
-                                    -- on the bar (zero added cost otherwise).
-                                    -- "Keep Buffs in Same Place" (bd.hidePlaceholderIcon)
-                                    -- reuses the Always-Show placeholder path: treat it as
-                                    -- Always-Show internally (the two are mutually exclusive
-                                    -- in the options). The placeholders it injects are then
-                                    -- rendered invisible by the alpha-0 opacity passes.
-                                    -- A hosted aura on a CD/util bar routes its optional inactive
-                                    -- placeholder through the CD pipeline (Phase 3), not barLists.
-                                    -- Buffs are active-only by default; debuffs always reserve the
-                                    -- missing-state slot.
-                                    local hostCD = bd and bd.barType ~= "buffs"
-                                        and bd.barType ~= "debuffs" and bd.barType ~= "custom_buff"
-                                    local showInactive = isDebuffFamily
-                                        or (bd and not hostCD
-                                            and (bd.showInactiveBuffIcons or bd.hidePlaceholderIcon))
-                                        or false
-                                    -- Hosted "Visibility When Missing" (per-spell, BUFF
-                                    -- family store; hosted entries never chain to bar
-                                    -- tiers, so this can never come from Apply-to-Bar).
-                                    -- Resolved via the pooled placeholder frame: its
-                                    -- _isPlaceholderFrame flag routes the resolver to
-                                    -- the buff store even when the real frame was never
-                                    -- decorated this session (buff not yet active).
-                                    -- See ns.GetHostedAuraVisibility. "show" /
-                                    -- "desaturated" = coloured / grey placeholder;
-                                    -- "hidden" = inject but render alpha-0 (slot stays
-                                    -- reserved); "hiddenShift" = skip the injection so
-                                    -- later icons close the gap (HideAllPlaceholders at
-                                    -- the top of every collect already hid the pooled
-                                    -- frame -- same outcome as Hidden on CD (Shift
-                                    -- Icons) for cooldowns). Hosted debuffs take the
-                                    -- same choice; their unset default is grey.
-                                    local hostedMissingVis
-                                    if hostCD then
-                                        local phMV = GetOrCreatePlaceholderFrame(targetBar, realSID, nil)
-                                        phMV._hostedAuraFamily = defaultBarKey
-                                        local ssMV = ns.ResolveSpellSettings(phMV, realSID, ns.GetBarSpellData(targetBar), targetBar)
-                                        local _, mv = ns.GetHostedAuraVisibility(ssMV, isDebuffFamily)
-                                        -- "show" keeps the placeholder in full colour.
-                                        hostedMissingVis = (mv == "show") and "saturated" or mv
-                                        showInactive = (mv ~= "hiddenShift")
-                                    end
-                                    -- Per-icon Always-Show override (on/off) applies only in
-                                    -- Always-Show mode. "Keep Buffs in Same Place" reserves
-                                    -- EVERY tracked buff's slot, so a per-icon "off" must not
-                                    -- punch a gap -- skip the override entirely in that mode.
-                                    -- (For non-users hidePlaceholderIcon is false, so this is
-                                    -- byte-identical to the original `if bd then`.)
-                                    if bd and not bd.hidePlaceholderIcon and not isDebuffFamily then
-                                        local sdAS = ns.GetBarSpellData(targetBar)
-                                        -- Shared resolver: matches the stored key
-                                        -- against the frame's full identity set
-                                        -- (incl. GetCanonicalSpellIDForFrame, the
-                                        -- id the picker keys settings by).
-                                        local ssAS = ns.ResolveSpellSettings(frame, realSID, sdAS, targetBar)
-                                        if ssAS then
-                                            if ssAS.alwaysShow == "on" then showInactive = true
-                                            elseif ssAS.alwaysShow == "off" then showInactive = false end
-                                        end
-                                    end
-                                    if bd and bd.enabled and (bd.barType == "buffs"
-                                        or bd.barType == "debuffs" or hostCD)
-                                       and showInactive and hostedMissingVis ~= "hiddenShift"
-                                       and targetBar ~= ns.FOCUSKICK_BAR_KEY
-                                       and not ns._cdmSpecRebuildStale then
-                                        -- Two displayed-but-inactive viewer items can resolve to the
-                                        -- SAME live spell (split-form talents share one override
-                                        -- target). They share one pooled placeholder frame, so guard
-                                        -- against injecting that single frame twice (a second
-                                        -- AcquireEntry reserves a phantom slot and over-sizes the
-                                        -- bar). Dedup placeholders per bar by resolved spell.
-                                        local phKey = "ph:" .. realSID
-                                        if not barSeen[phKey] then
-                                            barSeen[phKey] = true
-                                            local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(realSID)
-                                            local ph = GetOrCreatePlaceholderFrame(targetBar, realSID, icon)
-                                            ph._hostedAuraFamily = defaultBarKey
-                                            -- Per-spell missing-visibility mark (our own
-                                            -- frame): "hidden" renders alpha-0 via the
-                                            -- opacity passes while the slot stays
-                                            -- reserved. nil for everyone else.
-                                            ph._missingHidden = (hostedMissingVis == "hidden") or nil
-                                            ph._hostedMissingSaturated =
-                                                (hostedMissingVis == "saturated") or nil
-                                            -- Missing debuffs on debuff bars, and hosted
-                                            -- auras set to Missing -> Desaturate, stay grey
-                                            -- regardless of the bar's inactive-buff
-                                            -- desaturation preference.
-                                            ph._forceInactiveDesaturated = (isDebuffFamily and not hostCD)
-                                                or hostedMissingVis == "desaturated" or nil
-                                            ph.layoutIndex = frame.layoutIndex or 0
-                                            -- Carry the viewer slot's cooldownID so the
-                                            -- drag-reorder sort can key this placeholder
-                                            -- by the STABLE id (the canonical spellID
-                                            -- drifts between ability/aura form across
-                                            -- active<->inactive; cooldownID does not).
-                                            ph.cooldownID = dedupKey
-                                            ph:Show()
-                                            -- realSID is the displayed/clean buff id (== the active
-                                            -- frame's canonical id and the per-icon settings key the
-                                            -- options menu writes), so the placeholder resolves the
-                                            -- same per-icon settings as the live buff.
-                                            if hostCD then
-                                                -- Hosted-buff placeholder -> CD pipeline (Phase 3);
-                                                -- FC.spellID lets Phase 3 slot it by assignedSpells
-                                                -- (via the hosted MARKER rank, like the live frame).
-                                                if not cdFrames[targetBar] then cdFrames[targetBar] = {} end
-                                                local cf = cdFrames[targetBar]
-                                                cf[#cf + 1] = ph
-                                                local fc = FC(ph)
-                                                fc.barKey = targetBar
-                                                fc.spellID = realSID
-                                                fc.isHostedBuff = true
-                                            else
-                                                if not barLists[targetBar] then barLists[targetBar] = {} end
-                                                barLists[targetBar][#barLists[targetBar] + 1] =
-                                                    AcquireEntry(ph, realSID, realSID, frame.layoutIndex or 0)
-                                            end
-                                        end
-                                        barSeen[dedupKey] = true
+                                            AcquireEntry(ph, realSID, realSID, frame.layoutIndex or 0)
                                     end
                                 end
+                                barSeen[dedupKey] = true
                             end
                         end
-                    else
-                        -------------------------------------------------------
-                        --  CD/UTILITY PATH: lazy resolve via ResolveCDIDToBar
-                        --  Default bar = the viewer this frame came from.
-                        -------------------------------------------------------
-                        local cdID = frame.cooldownID
-                        local barKey = ResolveCDIDToBar(cdID, defaultBarKey)
-                        if barKey then
-                            local bd = barDataByKey[barKey]
-                            if bd and bd.barType ~= "buffs" and bd.barType ~= "debuffs"
-                               and not bd.isGhostBar then
-                                local displaySID, baseSID = ResolveFrameSpellID(frame)
-                                if displaySID and displaySID > 0 then
-                                    if not cdFrames[barKey] then cdFrames[barKey] = {} end
-                                    local frames = cdFrames[barKey]
-                                    frames[#frames + 1] = frame
-                                    local fc = FC(frame)
-                                    fc.barKey = barKey
-                                    fc.spellID = baseSID or displaySID
-                                    fc.isHostedBuff = nil
-                                end
-                            end
+                    end
+                end
+            else
+                -------------------------------------------------------
+                --  CD/UTILITY PATH: lazy resolve via ResolveCDIDToBar
+                --  Default bar = the viewer this frame came from.
+                -------------------------------------------------------
+                local cdID = frame.cooldownID
+                local barKey = frame._mirrorBarKey or ResolveCDIDToBar(cdID, defaultBarKey)
+                if barKey then
+                    local bd = barDataByKey[barKey]
+                    if bd and bd.barType ~= "buffs" and bd.barType ~= "debuffs"
+                       and not bd.isGhostBar then
+                        local displaySID, baseSID = ResolveFrameSpellID(frame)
+                        if displaySID and displaySID > 0 then
+                            if not cdFrames[barKey] then cdFrames[barKey] = {} end
+                            local frames = cdFrames[barKey]
+                            frames[#frames + 1] = frame
+                            local fc = FC(frame)
+                            fc.barKey = barKey
+                            fc.spellID = baseSID or displaySID
+                            fc.isHostedBuff = nil
                         end
                     end
                 end
             end
         end
     end
+
+    if ns.CompatBeginMirrorPass then ns.CompatBeginMirrorPass() end
+    for viewerName, defaultBarKey in pairs(VIEWER_TO_BAR) do
+        local viewer = _G[viewerName]
+        if viewer and viewer.itemFramePool and viewer.itemFramePool.EnumerateActive then
+            local isBuff = (defaultBarKey == "buffs" or defaultBarKey == "debuffs")
+            for frame in viewer.itemFramePool:EnumerateActive() do
+                ProcessViewerFrame(frame, defaultBarKey, isBuff)
+                -- A spell placed on several bars: the primary frame went to
+                -- the priority winner above; every other bar gets its own
+                -- mirror adapter, routed through the same path.
+                if _anyMultiClaim and frame.cooldownID and ns.CompatAcquireMirror then
+                    local extra = CollectMirrorBars(frame, defaultBarKey)
+                    for mi = 1, #extra do
+                        local mirror = ns.CompatAcquireMirror(frame.cooldownID, extra[mi])
+                        if mirror then ProcessViewerFrame(mirror, defaultBarKey, isBuff) end
+                    end
+                end
+            end
+        end
+    end
+    if ns.CompatEndMirrorPass then ns.CompatEndMirrorPass() end
 
 
 

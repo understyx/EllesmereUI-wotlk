@@ -7401,6 +7401,20 @@ function ns.NormalizeRacialAssignments()
     end
 end
 
+
+local function ClearViewerChildSpellCache(ch)
+    local chfc = _ecmeFC[ch]
+    if chfc then
+        chfc.resolvedSid = nil
+        chfc.baseSpellID = nil
+        chfc.overrideSid = nil
+        chfc.cachedCdID = nil
+        chfc.isChargeSpell = nil
+        chfc.maxCharges = nil
+        chfc.sortOrder = nil
+    end
+end
+
 function ns.FullCDMRebuild(reason)
     _rebuildGen = _rebuildGen + 1
     ns._spellOrderDirty = true  -- force spell order cache rebuild
@@ -7471,19 +7485,12 @@ function ns.FullCDMRebuild(reason)
             local vf = _G[vname]
             if vf and vf.itemFramePool and vf.itemFramePool.EnumerateActive then
                 for ch in vf.itemFramePool:EnumerateActive() do
-                    local chfc = _ecmeFC[ch]
-                    if chfc then
-                        chfc.resolvedSid = nil
-                        chfc.baseSpellID = nil
-                        chfc.overrideSid = nil
-                        chfc.cachedCdID = nil
-                        chfc.isChargeSpell = nil
-                        chfc.maxCharges = nil
-                        chfc.sortOrder = nil
-                    end
+                    ClearViewerChildSpellCache(ch)
                 end
             end
         end
+        -- Multi-bar mirror adapters are not pool members; clear them too.
+        if ns.CompatForEachMirror then ns.CompatForEachMirror(ClearViewerChildSpellCache) end
         -- Cancel the reanchor BuildAllCDMBars queued -- we run our own
         -- direct one immediately below. Without this, the queued reanchor
         -- would fire ~200ms later and run the entire reanchor pipeline
