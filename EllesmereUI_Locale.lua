@@ -92,16 +92,83 @@ end
 --------------------------------------------------------------------------------
 --  Resolve + activate the effective locale
 --------------------------------------------------------------------------------
+-- The client's own default font, captured before anything can overwrite the
+-- global. Blizzard defines it per client locale, so on a native ruRU / koKR /
+-- zhCN / zhTW client it is always a file that exists AND carries the glyphs.
+local CLIENT_FONT = _G.STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+
+-- Candidate glyph fonts per non-Latin locale, best first. File names differ
+-- between client generations (3.3.5a ships FRIZQT__/ZYKai_T, retail ships
+-- FRIZQT___CYR/ARKai_T), so every candidate is probed and only one that
+-- actually loads is used. A missing file makes SetFont fail, which leaves a
+-- fresh FontString without a font and every SetText on it errors "Font not set".
+-- Simplified and Traditional Chinese stay separate so a Traditional reader
+-- never gets Simplified glyph forms.
+local GLYPH_CANDIDATES = {
+    ruRU = { "Fonts\\FRIZQT___CYR.TTF" },
+    koKR = { "Fonts\\2002.TTF", "Fonts\\2002B.TTF" },
+    zhCN = { "Fonts\\ZYKai_T.ttf", "Fonts\\ARKai_T.ttf", "Fonts\\ZYHei.ttf" },
+    zhTW = { "Fonts\\bLEI00D.ttf", "Fonts\\bHEI01B.ttf", "Fonts\\bHEI00M.ttf" },
+}
+
+local probeFS
+local function FontLoads(path)
+    if not probeFS then
+        local f = CreateFrame("Frame")
+        f:Hide()
+        probeFS = f:CreateFontString(nil, "BACKGROUND")
+    end
+    -- Reset to a known-good face first so a failed SetFont is detectable via
+    -- GetFont even if SetFont returns nothing on this client.
+    probeFS:SetFont(CLIENT_FONT, 12, "")
+    if path == CLIENT_FONT then return true end
+    local ok = probeFS:SetFont(path, 12, "")
+    return (ok and true) or probeFS:GetFont() == path
+end
+EllesmereUI._LocaleFontLoads = FontLoads
+
 local function GlyphFont(locale)
-    -- Simplified Chinese and Traditional Chinese use different system fonts:
-    -- zhCN renders with the Simplified glyph set (ARKai_T), zhTW with the
-    -- Traditional glyph set (bLEI00D). Routing zhTW to ARKai_T would show
-    -- Simplified glyph forms to a Traditional reader, so keep them separate.
-    if locale == "zhCN" then return "Fonts\\ARKai_T.ttf"
-    elseif locale == "zhTW" then return "Fonts\\bLEI00D.ttf"
-    elseif locale == "koKR" then return "Fonts\\2002.TTF"
-    elseif locale == "ruRU" then return "Fonts\\FRIZQT___CYR.TTF" end
-    return nil
+    local list = GLYPH_CANDIDATES[locale]
+    if not list then return nil end   -- Latin locale: bundled fonts are fine
+    -- Native client for this language: Blizzard's own default font is right.
+    if GetLocale() == locale then return CLIENT_FONT end
+    -- Manual language override on a different client: try the known files.
+    for i = 1, #list do
+        if FontLoads(list[i]) then return list[i] end
+    end
+    -- Nothing glyph-capable installed. Still return a font that loads, so text
+    -- shows (possibly as boxes) instead of erroring.
+    return CLIENT_FONT
+end
+
+-- Safety net for every language: if any SetFont call leaves a FontString or
+-- EditBox with no font at all (bad path, removed SharedMedia addon, invalid
+-- size), give it a working font so the next SetText cannot error with
+-- "Font not set". Only acts when GetFont() is nil, so a successful SetFont is
+-- untouched. The fallback mirrors the locale choice above.
+do
+    local busy = false
+    local function Rescue(self, _, size, flags)
+        if busy or self:GetFont() then return end
+        busy = true
+        if type(size) ~= "number" or size <= 0 then size = 12 end
+        local path = EllesmereUI._localeFont or CLIENT_FONT
+        self:SetFont(path, size, flags or "")
+        if not self:GetFont() then self:SetFont(CLIENT_FONT, size, "") end
+        busy = false
+    end
+    local holder = CreateFrame("Frame")
+    local fs = holder:CreateFontString()
+    local eb = CreateFrame("EditBox", nil, holder)
+    eb:SetAutoFocus(false)
+    eb:Hide()
+    for _, obj in ipairs({ fs, eb }) do
+        local mt = getmetatable(obj)
+        local index = mt and mt.__index
+        if type(index) == "table" and type(index.SetFont) == "function" then
+            hooksecurefunc(index, "SetFont", Rescue)
+        end
+    end
 end
 
 local function Activate()
