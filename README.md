@@ -1,5 +1,13 @@
 # EllesmereUI for Wrath of the Lich King
 
+> [!IMPORTANT]
+> **This is an unofficial fan port.** It is not affiliated with, endorsed by,
+> or supported by EllesmereGaming or the original
+> EllesmereUI project.
+> Please do **not** report bugs or ask for help about this port in the
+> EllesmereUI Discord or to the original author. Report issues on this
+> repository's GitHub issue tracker instead.
+
 An in-progress port of EllesmereUI for World of Warcraft: Wrath of the Lich King
 3.3.5a. It is experimental and not yet ready for general use.
 

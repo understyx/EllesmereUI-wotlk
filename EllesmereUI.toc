@@ -1,6 +1,6 @@
 ## Interface: 30300
 ## Title: |cff0cd29fEllesmereUI|r
-## Notes: Shared framework for the EllesmereUI addon suite
+## Notes: Unofficial 3.3.5a fan port of EllesmereUI. Not affiliated with EllesmereGaming. Shared framework for the EllesmereUI addon suite.
 ## Author: Ellesmere
 ## Version: 8.6.4-wotlk.20261206
 ## SavedVariables: EllesmereUIDB
