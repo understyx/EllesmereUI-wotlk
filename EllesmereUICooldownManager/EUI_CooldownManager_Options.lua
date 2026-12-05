@@ -17,6 +17,66 @@ local SEC_APPEARANCE = "APPEARANCE"
 local SEC_FILTER     = "FILTER"
 local SEC_BEHAVIOR   = "BEHAVIOR"
 
+-- Per-spell "Proc Aura" row (built-in and custom CD/utility spells): glow the
+-- icon with its Proc Glow while any listed buff is on the player. 3.3.5 has no
+-- spell activation overlay, so a proc buff is the client's only proc signal.
+-- Runtime: EllesmereUICdmProcAura.lua. Module-level so the huge per-spell menu
+-- function spends no extra locals on it (Lua 5.1 caps them at 200).
+function ns.CdmOptAddProcAuraRow(MakeSubnavRow, ss, EnsureSS, menu)
+    local function Current()
+        local v = ss.procAuraIDs
+        if type(v) == "string" and v ~= "" then return v end
+        return nil
+    end
+    local function Rearm()
+        if ns.CdmProcAura_Rearm then ns.CdmProcAura_Rearm() end
+    end
+    local items = {
+        { val = nil, label = "None" },
+        { val = "set", label = "Set Aura IDs...",
+          dynamicLabel = function()
+              local cur = Current()
+              if cur then return EllesmereUI.L("Aura IDs") .. ": " .. cur end
+              return EllesmereUI.L("Set Aura IDs...")
+          end },
+    }
+    return MakeSubnavRow("Proc Aura", items,
+        function() return Current() and "set" or nil end,
+        function(v)
+            if v ~= nil then return end
+            EnsureSS()
+            -- false (not nil) blocks a bar-tier value from showing through.
+            ss.procAuraIDs = false
+            Rearm()
+        end,
+        function() return Current() == nil end,
+        function(si, item)
+            if item.val ~= "set" then return end
+            si:SetScript("OnClick", function()
+                menu:Hide()
+                EllesmereUI:ShowInputPopup({
+                    title       = EllesmereUI.L("Proc Aura"),
+                    message     = EllesmereUI.L("Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."),
+                    placeholder = "59578, 53489",
+                    initialText = Current() or "",
+                    maxLetters  = 80,
+                    confirmText = EllesmereUI.L("Save"),
+                    cancelText  = EllesmereUI.L("Cancel"),
+                    onConfirm   = function(txt)
+                        local ids = ns.CdmParseProcAuraIDs and ns.CdmParseProcAuraIDs(txt)
+                        if not ids then
+                            print(EllesmereUI.L("|cffff6060[EllesmereUI]|r No valid spell IDs entered."))
+                            return
+                        end
+                        EnsureSS()
+                        ss.procAuraIDs = table.concat(ids, ", ")
+                        Rearm()
+                    end,
+                })
+            end)
+        end)
+end
+
 local initFrame = EllesmereUI.SafeCreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
@@ -11518,6 +11578,18 @@ initFrame:SetScript("OnEvent", function(self)
                                             end
                                         end } })
 
+                        -- Proc Glow style + Proc Aura trigger. Custom spells have
+                        -- no other proc source on 3.3.5; both live in the family
+                        -- per-spell store (ss), read by ShowProcGlow.
+                        MakeSubnavRow("Proc Glow", GLOW_ITEMS,
+                            function() return ss.procGlow end,
+                            function(v)
+                                EnsureSS(); SetOwn("procGlow", v)
+                                if ns.CdmProcAura_Rearm then ns.CdmProcAura_Rearm() end
+                            end,
+                            function() return ss.procGlow == nil end)
+                        ns.CdmOptAddProcAuraRow(MakeSubnavRow, ss, EnsureSS, menu)
+
                         -- Threshold Text (preset / custom): decimals / color change
                         -- on this icon's countdowns (item/spell cooldown and the
                         -- fake-active window) below its Threshold Seconds. Stored
@@ -11809,6 +11881,8 @@ initFrame:SetScript("OnEvent", function(self)
                             if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
                         end)
                     end
+                    -- 1b. Proc Aura: drives the Proc Glow above on 3.3.5.
+                    ns.CdmOptAddProcAuraRow(MakeSubnavRow, ss, EnsureSS, menu)
 
                     -- 2. Active State (default = "custom" / CD Swipe Color #FFC660)
                     local activeRow = MakeSubnavRow("Active State", ACTIVE_SWIPE_ITEMS,

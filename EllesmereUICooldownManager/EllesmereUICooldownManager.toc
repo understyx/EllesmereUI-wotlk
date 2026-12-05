@@ -41,6 +41,7 @@ EllesmereUICdmSpellPicker.lua
 EllesmereUICdmBarGlows.lua
 EllesmereUICdmBuffBars.lua
 EllesmereUICdmFakeActive.lua
+EllesmereUICdmProcAura.lua
 EllesmereUICdmRPTSync.lua
 
 # Options

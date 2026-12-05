@@ -55,7 +55,7 @@ initFrame:SetScript("OnEvent", function(self)
     local function SetPVFont(fs, fontPath, size, flags)
         if not (fs and fs.SetFont) then return end
         if EllesmereUI and EllesmereUI.PrimeFontShadow then EllesmereUI.PrimeFontShadow(fs, flags == "") end
-        fs:SetFont(fontPath, size, flags)
+        ns.SetFontCapped(fs, fontPath, size, flags)
     end
     local floor = math.floor
     local NAME_RAID_MARKER_GAP = 3
@@ -237,13 +237,13 @@ initFrame:SetScript("OnEvent", function(self)
         pf:SetPoint("TOP", parent, "TOP", 0, 0)
 
         -- Scale the preview so it matches real nameplate size on screen.
-        -- Real nameplates render at UIParent's effective scale; the preview
-        -- lives inside the EllesmereUI panel which has a smaller effective
-        -- scale.  Applying this ratio makes every pixel value (bar width,
-        -- font size, icon size, etc.) appear at the same physical size as
-        -- the real nameplates.  Snap() still works correctly because it
-        -- reads pf:GetEffectiveScale(), which now equals UIParent's scale.
-        local previewScale = UIParent:GetEffectiveScale() / parent:GetEffectiveScale()
+        -- On 3.3.5 real nameplates are WorldFrame children, so they render at
+        -- WorldFrame's effective scale and ignore the UI scale; the preview
+        -- lives inside the EllesmereUI panel (UIParent-scaled). Applying this
+        -- ratio makes every pixel value (bar width, font size, icon size,
+        -- etc.) appear at the same physical size as the real nameplates.
+        -- Snap() reads pf:GetEffectiveScale(), which now equals the plates'.
+        local previewScale = ns.GetPlateEffectiveScale() / parent:GetEffectiveScale()
         pf:SetScale(previewScale)
         -- parentW in preview-local coordinates (used for centering the bar)
         local localParentW = parentW / previewScale
@@ -1157,6 +1157,7 @@ initFrame:SetScript("OnEvent", function(self)
             local slotRight  = DBVal("textSlotRight") or defaults.textSlotRight
             local slotLeft   = DBVal("textSlotLeft") or defaults.textSlotLeft
             local slotCenter = DBVal("textSlotCenter") or defaults.textSlotCenter
+            local slotExtra  = DBVal("textSlotExtra") or defaults.textSlotExtra
 
             -- Hide all three text elements first
             nameFS:Hide()
@@ -1311,6 +1312,7 @@ initFrame:SetScript("OnEvent", function(self)
                     { key = "textSlotRight",  slot = slotRight },
                     { key = "textSlotLeft",   slot = slotLeft },
                     { key = "textSlotCenter", slot = slotCenter },
+                    { key = "textSlotExtra",  slot = slotExtra },
                 }
                 for _, info in ipairs(barSlotInfo) do
                     if info.key ~= nameSlotKey then
@@ -1382,6 +1384,20 @@ initFrame:SetScript("OnEvent", function(self)
                 PlaceNameInBar("CENTER", "CENTER", 0, "CENTER", centerXOff, centerYOff, centerFontSz, centerC.r, centerC.g, centerC.b, "textSlotCenter")
             else
                 PlaceHealthInBar(slotCenter, "CENTER", "CENTER", centerXOff, centerYOff, centerFontSz, centerC.r, centerC.g, centerC.b, "textSlotCenter")
+            end
+
+            -- Process extra slot (anchor follows its Alignment setting)
+            if slotExtra ~= "none" then
+                local ea = ns.GetExtraTextAnchor()
+                local extraXOff = DBVal("textSlotExtraXOffset") or 0
+                local extraYOff = DBVal("textSlotExtraYOffset") or 0
+                local extraFontSz = DBVal("textSlotExtraSize") or defaults.textSlotExtraSize
+                local extraC = (DB() and DB().textSlotExtraColor) or defaults.textSlotExtraColor
+                if slotExtra == "enemyName" then
+                    PlaceNameInBar(ea[2], ea[1], ea[3], ea[1], extraXOff, extraYOff, extraFontSz, extraC.r, extraC.g, extraC.b, "textSlotExtra")
+                else
+                    PlaceHealthInBar(slotExtra, ea[2], ea[1], ea[3] + extraXOff, extraYOff, extraFontSz, extraC.r, extraC.g, extraC.b, "textSlotExtra")
+                end
             end
             if DBVal("hideEnemyNameWhileCasting") == true then nameFS:Hide() end
             LayoutPreviewNameRaidMarker()
@@ -1603,7 +1619,7 @@ initFrame:SetScript("OnEvent", function(self)
                     return
                 end
                 durText:Show()
-                durText:SetFont(fontPath, size, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+                SetPVFont(durText, fontPath, size, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                 durText:SetTextColor(color.r, color.g, color.b, 1)
                 durText:ClearAllPoints()
                 if pos == "center" then
@@ -1631,7 +1647,7 @@ initFrame:SetScript("OnEvent", function(self)
                     return
                 end
                 countText:Show()
-                countText:SetFont(fontPath, auraStackSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+                SetPVFont(countText, fontPath, auraStackSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                 countText:SetTextColor(auraStackC.r, auraStackC.g, auraStackC.b, 1)
                 countText:ClearAllPoints()
                 if auraStackPos == "center" then
@@ -1676,7 +1692,7 @@ initFrame:SetScript("OnEvent", function(self)
                     debuffs[i]:Show()
                     debuffs[i]:SetSize(Snap(debuffSz), Snap(debuffH))
                     ns.SetAuraIconCrop(debuffs[i].icon, debuffCrop, debuffSz, debuffH)
-                    debuffs[i].durationText:SetFont(fontPath, debuffDurSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+                    SetPVFont(debuffs[i].durationText, fontPath, debuffDurSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                     debuffs[i].durationText:SetTextColor(debuffDurC.r, debuffDurC.g, debuffDurC.b, 1)
                     ApplyTimerPos(debuffs[i].durationText, debuffs[i], debuffTPos, debuffDurSz, debuffDurX, debuffDurY, debuffDurC)
                     ApplyStackPos(debuffs[i].stackText, debuffs[i])
@@ -1695,7 +1711,7 @@ initFrame:SetScript("OnEvent", function(self)
                     buffs[i]:Show()
                     buffs[i]:SetSize(Snap(buffSz), Snap(buffH))
                     ns.SetAuraIconCrop(buffs[i].icon, buffCrop, buffSz, buffH)
-                    buffs[i].durationText:SetFont(fontPath, buffDurSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+                    SetPVFont(buffs[i].durationText, fontPath, buffDurSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                     buffs[i].durationText:SetTextColor(buffDurC.r, buffDurC.g, buffDurC.b, 1)
                     ApplyTimerPos(buffs[i].durationText, buffs[i], buffTPos, buffDurSz, buffDurX, buffDurY, buffDurC)
                     PlaceInSlot(buffs[i], buffSlotVal, i, PV_CONST.BUFF_COUNT, buffSz, buffH, buffSpacing, buffXOff, buffYOff)
@@ -1719,7 +1735,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ccs[i]:Show()
                     ccs[i]:SetSize(Snap(ccSz), Snap(ccH))
                     ns.SetAuraIconCrop(ccs[i].icon, ccCrop, ccSz, ccH)
-                    ccs[i].durationText:SetFont(fontPath, ccDurSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
+                    SetPVFont(ccs[i].durationText, fontPath, ccDurSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                     ccs[i].durationText:SetTextColor(ccDurC.r, ccDurC.g, ccDurC.b, 1)
                     ApplyTimerPos(ccs[i].durationText, ccs[i], ccTPos, ccDurSz, ccDurX, ccDurY, ccDurC)
                     PlaceInSlot(ccs[i], ccSlotVal, i, PV_CONST.CC_COUNT, ccSz, ccH, ccSpacing, ccXOff, ccYOff)
@@ -2979,7 +2995,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- by the same ratio to get the correct visual offset.
             if activePreview then
                 activePreview:ClearAllPoints()
-                local correction = UIParent:GetEffectiveScale() / headerParent:GetEffectiveScale()
+                local correction = ns.GetPlateEffectiveScale() / headerParent:GetEffectiveScale()
                 activePreview:SetPoint("TOP", headerParent, "TOP", 0, -(PRESET_HEADER_H + PREVIEW_TOP_PAD) / correction)
                 activePreview._headerExtra = PRESET_HEADER_H + PREVIEW_TOP_PAD + PREVIEW_BOTTOM_PAD
             end
@@ -3157,89 +3173,17 @@ initFrame:SetScript("OnEvent", function(self)
             return defaults[oldKey]
         end
 
-        -- Shared helper: apply a timer position to live plates for one aura type
-        local function LiveApplyTimerPos(auraFrames, count, v, kind)
-            local durC = AuraDurationVal(kind, "Color")
-            local durSz = AuraDurationVal(kind, "Size")
-            local durX = AuraDurationVal(kind, "X")
-            local durY = AuraDurationVal(kind, "Y")
+        -- Live plates: duration/stack text is styled from the DB by
+        -- StyleAuraSlots (slot.durationText / slot.countText on 3.3.5; there is
+        -- no Cooldown countdown text to touch), so just restyle every plate.
+        local function RestyleLiveAuraText()
+            if not ns.StyleAuraSlots then return end
             for _, plate in pairs(plates) do
-                for i = 1, count do
-                    local af = auraFrames(plate, i)
-                    if af and af.cd then
-                        if v == "none" then
-                            if af.cd.SetHideCountdownNumbers then
-                                af.cd:SetHideCountdownNumbers(true)
-                            end
-                        else
-                            if af.cd.SetHideCountdownNumbers then
-                                af.cd:SetHideCountdownNumbers(false)
-                            end
-                            if af.cd.text then
-                                SetFSFont(af.cd.text, durSz, "OUTLINE, SLUG")
-                                af.cd.text:SetTextColor(durC.r, durC.g, durC.b, 1)
-                                af.cd.text:ClearAllPoints()
-                                if v == "center" then
-                                    af.cd.text:SetPoint("CENTER", af, "CENTER", durX, durY)
-                                    af.cd.text:SetJustifyH("CENTER")
-                                elseif v == "topright" then
-                                    PP.Point(af.cd.text, "TOPRIGHT", af, "TOPRIGHT", 3 + durX, 4 + durY)
-                                    af.cd.text:SetJustifyH("RIGHT")
-                                elseif v == "bottomleft" then
-                                    PP.Point(af.cd.text, "BOTTOMLEFT", af, "BOTTOMLEFT", -3 + durX, -4 + durY)
-                                    af.cd.text:SetJustifyH("LEFT")
-                                elseif v == "bottomright" then
-                                    PP.Point(af.cd.text, "BOTTOMRIGHT", af, "BOTTOMRIGHT", 3 + durX, -4 + durY)
-                                    af.cd.text:SetJustifyH("RIGHT")
-                                else
-                                    PP.Point(af.cd.text, "TOPLEFT", af, "TOPLEFT", -3 + durX, 4 + durY)
-                                    af.cd.text:SetJustifyH("LEFT")
-                                end
-                            end
-                        end
-                    end
-                end
+                if plate.debuffSlots then ns.StyleAuraSlots(plate) end
             end
         end
-
-        -- Shared helper: apply a stack-count position to live plates for one aura type
-        local function LiveApplyStackPos(auraFrames, count, v)
-            local stkC = (DB() and DB().auraStackTextColor) or defaults.auraStackTextColor
-            local stkSz = DBVal("auraStackTextSize") or defaults.auraStackTextSize
-            local stkX = DBVal("auraStackTextX") or defaults.auraStackTextX
-            local stkY = DBVal("auraStackTextY") or defaults.auraStackTextY
-            for _, plate in pairs(plates) do
-                for i = 1, count do
-                    local af = auraFrames(plate, i)
-                    if af and af.count then
-                        if v == "none" then
-                            af.count:Hide()
-                        else
-                            af.count:Show()
-                            SetFSFont(af.count, stkSz, "OUTLINE, SLUG")
-                            af.count:SetTextColor(stkC.r, stkC.g, stkC.b, 1)
-                            af.count:ClearAllPoints()
-                            if v == "center" then
-                                af.count:SetPoint("CENTER", af, "CENTER", stkX, stkY)
-                                af.count:SetJustifyH("CENTER")
-                            elseif v == "topright" then
-                                PP.Point(af.count, "TOPRIGHT", af, "TOPRIGHT", 3 + stkX, 4 + stkY)
-                                af.count:SetJustifyH("RIGHT")
-                            elseif v == "bottomleft" then
-                                PP.Point(af.count, "BOTTOMLEFT", af, "BOTTOMLEFT", -3 + stkX, -4 + stkY)
-                                af.count:SetJustifyH("LEFT")
-                            elseif v == "topleft" then
-                                PP.Point(af.count, "TOPLEFT", af, "TOPLEFT", -3 + stkX, 4 + stkY)
-                                af.count:SetJustifyH("LEFT")
-                            else
-                                PP.Point(af.count, "BOTTOMRIGHT", af, "BOTTOMRIGHT", 3 + stkX, -4 + stkY)
-                                af.count:SetJustifyH("RIGHT")
-                            end
-                        end
-                    end
-                end
-            end
-        end
+        local function LiveApplyTimerPos() RestyleLiveAuraText() end
+        local function LiveApplyStackPos() RestyleLiveAuraText() end
 
         local atFallback = DBVal("auraTextPosition") or defaults.auraTextPosition
         local asFallback = DBVal("auraStackTextPosition") or defaults.auraStackTextPosition
@@ -4911,7 +4855,7 @@ initFrame:SetScript("OnEvent", function(self)
             return swatch
         end
 
-        local textRow1, textRow2
+        local textRow1, textRow2, textRow3
 
         -- Row 1: Top Text | Right Text
         textRow1, h = W:DualRow(parent, y,
@@ -4966,6 +4910,35 @@ initFrame:SetScript("OnEvent", function(self)
         MakeTextCogIcon(textRow2, "_leftRegion",  "textSlotLeft",   "Left Text")
         MakeTextColorSwatch(textRow2, "_rightRegion", "textSlotCenter")
         MakeTextCogIcon(textRow2, "_rightRegion", "textSlotCenter", "Center Text")
+
+        -- Row 3: Extra Text | Extra Text Alignment (like the unit frames'
+        -- Extra Text: any text element, anchored left / center / right).
+        textRow3, h = W:DualRow(parent, y,
+            { type="dropdown", text="Extra Text", values=textElementValues,
+              getValue=function() return DBVal("textSlotExtra") or defaults.textSlotExtra end,
+              setValue=function(v) TextSlotSetValue("textSlotExtra", v) end,
+              order=textElementOrder,
+              disabled=function() return (DBVal("textSlotExtra") or defaults.textSlotExtra) == "none" end,
+              disabledTooltip="This option requires a text to be assigned", rawTooltip=true,
+              labelOnlyDisabled=true,
+              disabledValues=function(k)
+                  local reason = LevelTextDisabledValue(k)
+                  if reason then return reason end
+                  if ns.IsComboHealthText(k) and DBVal("textSlotCenter") == "enemyName" then return "Disabled when Enemy Name is centered on the health bar due to overlapping text" end
+              end },
+            { type="dropdown", text="Extra Text Alignment",
+              values={ left = "Left", center = "Center", right = "Right" },
+              order={ "left", "center", "right" },
+              getValue=function() return DBVal("textSlotExtraAlign") or defaults.textSlotExtraAlign end,
+              setValue=function(v)
+                  DB().textSlotExtraAlign = v
+                  ns.RefreshAllSettings()
+                  UpdatePreview(); EllesmereUI:RefreshPage()
+              end,
+              disabled=function() return (DBVal("textSlotExtra") or defaults.textSlotExtra) == "none" end,
+              disabledTooltip="This option requires a text to be assigned", rawTooltip=true });  y = y - h
+        MakeTextColorSwatch(textRow3, "_leftRegion", "textSlotExtra")
+        MakeTextCogIcon(textRow3, "_leftRegion", "textSlotExtra", "Extra Text")
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -7057,6 +7030,7 @@ initFrame:SetScript("OnEvent", function(self)
             textSlotRight  = { row = textRow1, side = "_rightRegion" },
             textSlotLeft   = { row = textRow2, side = "_leftRegion" },
             textSlotCenter = { row = textRow2, side = "_rightRegion" },
+            textSlotExtra  = { row = textRow3, side = "_leftRegion" },
         }
 
         -- Reverse lookup: find which Core Position slot holds a given element
@@ -7559,7 +7533,7 @@ initFrame:SetScript("OnEvent", function(self)
             local function RefreshHealthText()
                 local hpFS = 10
                 -- Use the largest text slot size (capped at 13 for mini bars)
-                for _, sk in ipairs({"textSlotRight", "textSlotLeft", "textSlotCenter"}) do
+                for _, sk in ipairs({"textSlotRight", "textSlotLeft", "textSlotCenter", "textSlotExtra"}) do
                     local el = DBVal(sk) or defaults[sk]
                     if el and el ~= "none" and el ~= "enemyName" then
                         hpFS = math.min(DBVal(sk .. "Size") or defaults[sk .. "Size"] or 10, 13)
@@ -7582,6 +7556,7 @@ initFrame:SetScript("OnEvent", function(self)
                     { key = "textSlotRight",  anchor = "RIGHT",  xOff = -2 },
                     { key = "textSlotLeft",   anchor = "LEFT",   xOff = 2 },
                     { key = "textSlotCenter", anchor = "CENTER", xOff = 0 },
+                    { key = "textSlotExtra",  anchor = ns.GetExtraTextAnchor()[1], xOff = ns.GetExtraTextAnchor()[3] },
                 }
                 for _, slot in ipairs(barSlots) do
                     local element = DBVal(slot.key) or defaults[slot.key]

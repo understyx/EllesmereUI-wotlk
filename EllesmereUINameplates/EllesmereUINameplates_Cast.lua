@@ -184,7 +184,7 @@ function Cast:ApplyStyle(plate)
 
     local db = DB()
     local castH = db.castBarHeight or 17
-    local barW = ns.GetHealthBarWidth and ns.GetHealthBarWidth() or ns.BAR_W
+    local barW = ns.GetHealthBarWidth and ns.GetHealthBarWidth(plate) or ns.BAR_W
 
     if ns.LayoutCastBar then
         ns.LayoutCastBar(plate, barW, castH)

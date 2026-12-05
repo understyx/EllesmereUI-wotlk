@@ -54,14 +54,50 @@ local function GetNPUseShadow()
 end
 ns.GetNPUseShadow = GetNPUseShadow
 
+-- 3.3.5 stops rasterizing glyphs past ~32 physical pixels, and nameplates live
+-- under WorldFrame (scale 1, not UIParent's UI scale), so on high-res screens
+-- the cap hits at small font sizes (~size 11 at 4K). Past the cap, rasterize at
+-- the cap and stretch to the requested size with SetTextHeight.
+local FONT_PX_CAP = 32
+local screenPxH
+local function PixelsPerUnit(fs)
+    if not screenPxH then
+        local res = GetCVar and GetCVar("gxResolution")
+        screenPxH = tonumber(res and res:match("%d+x(%d+)")) or 768
+    end
+    local parent = fs.GetParent and fs:GetParent()
+    local es = parent and parent.GetEffectiveScale and parent:GetEffectiveScale() or 1
+    return es * screenPxH / 768
+end
+
+-- Effective scale real plates render at (WorldFrame's, not UIParent's).
+-- The options preview scales itself to this so it matches on screen.
+function ns.GetPlateEffectiveScale()
+    return (WorldFrame and WorldFrame:GetEffectiveScale()) or 1
+end
+
+-- SetFont with the 3.3.5 raster cap worked around (see FONT_PX_CAP).
+local function SetFontCapped(fs, fontPath, size, flags)
+    if not (fs and fs.SetFont) then return end
+    size = size or 11
+    local rasterSize = size
+    if fs.SetTextHeight then
+        local capUnits = FONT_PX_CAP / PixelsPerUnit(fs)
+        if size > capUnits then rasterSize = capUnits end
+    end
+    if not fs:SetFont(fontPath, rasterSize, flags) then
+        fs:SetFont("Fonts\\FRIZQT__.TTF", rasterSize, flags)
+    end
+    if fs.SetTextHeight then fs:SetTextHeight(size) end
+end
+ns.SetFontCapped = SetFontCapped
+
 local function SetFSFont(fs, size, flags)
     if not (fs and fs.SetFont) then return end
     local f = flags or GetNPOutline()
     if EllesmereUI and EllesmereUI.SlugFlag then f = EllesmereUI.SlugFlag(f) end
     if EllesmereUI and EllesmereUI.StripSlugFlag then f = EllesmereUI.StripSlugFlag(f) end
-    if not fs:SetFont(GetFont(), size or 11, f) then
-        fs:SetFont("Fonts\\FRIZQT__.TTF", size or 11, f)
-    end
+    SetFontCapped(fs, GetFont(), size, f)
 end
 ns.SetFSFont = SetFSFont
 
@@ -96,13 +132,21 @@ local function GetSlotOffsets(posKey)
 end
 ns.GetSlotOffsets = GetSlotOffsets
 
-local function GetHealthBarWidth()
+-- plate (optional): a friendly player plate showing its bar (not name-only)
+-- uses the Friendly Nameplate Settings width/height instead.
+local function GetHealthBarWidth(plate)
+    if plate and plate.friendlySized then
+        return DB().friendlyHealthBarWidth or (ns.defaults and ns.defaults.friendlyHealthBarWidth) or ns.BAR_W
+    end
     local extra = DB().healthBarWidth or (ns.defaults and ns.defaults.healthBarWidth) or 6
     return ns.BAR_W + extra
 end
 ns.GetHealthBarWidth = GetHealthBarWidth
 
-local function GetHealthBarHeight()
+local function GetHealthBarHeight(plate)
+    if plate and plate.friendlySized then
+        return DB().friendlyHealthBarHeight or (ns.defaults and ns.defaults.friendlyHealthBarHeight) or 17
+    end
     return DB().healthBarHeight or (ns.defaults and ns.defaults.healthBarHeight) or 17
 end
 ns.GetHealthBarHeight = GetHealthBarHeight
@@ -151,7 +195,7 @@ function ns.GetCastIconReserve(plate)
     local side = onRight and "right" or "left"
     if GetCastIconFullSize() then
         if plate and plate.cast and not plate.cast:IsShown() then return 0, side end
-        return GetHealthBarHeight() + GetCastBarHeight(), side
+        return GetHealthBarHeight(plate) + GetCastBarHeight(), side
     end
     if GetCastIconInWidth() then return 0, side end
     return GetCastBarHeight() * (GetCastIconScale() or 1), side
@@ -179,7 +223,7 @@ function ns.LayoutCastIcon(plate, castH)
     local yOff = DB().castIconOffsetY or 0
     icon:ClearAllPoints()
     if GetCastIconFullSize() then
-        local side = GetHealthBarHeight() + castH
+        local side = GetHealthBarHeight(plate) + castH
         icon:SetScale(1)
         icon:SetSize(side, side)
         if onRight then
@@ -292,7 +336,19 @@ local function GetNameYOffset()
 end
 ns.GetNameYOffset = GetNameYOffset
 
-ns.textSlotKeys = { "textSlotTop", "textSlotRight", "textSlotLeft", "textSlotCenter" }
+ns.textSlotKeys = { "textSlotTop", "textSlotRight", "textSlotLeft", "textSlotCenter", "textSlotExtra" }
+
+-- Extra Text: a 5th slot on the health bar whose anchor follows its own
+-- Alignment setting (left / center / right) instead of a fixed position.
+local EXTRA_TEXT_ANCHORS = {
+    left   = { "LEFT", "LEFT", 2, 0 },
+    center = { "CENTER", "CENTER", 0, 0 },
+    right  = { "RIGHT", "RIGHT", -2, 0 },
+}
+function ns.GetExtraTextAnchor()
+    local align = DB().textSlotExtraAlign or (ns.defaults and ns.defaults.textSlotExtraAlign) or "left"
+    return EXTRA_TEXT_ANCHORS[align] or EXTRA_TEXT_ANCHORS.left
+end
 local function GetTextSlot(slotKey)
     return DB()[slotKey] or (ns.defaults and ns.defaults[slotKey])
 end
@@ -676,7 +732,7 @@ end
 
 function PlateMethods:UpdateNameWidth()
     if not self.nameText then return end
-    local barW = ns.GetHealthBarWidth()
+    local barW = ns.GetHealthBarWidth(self)
     local pct = DB().enemyNameWidthPct or 100
     local maxW = barW * (pct / 100)
     self.nameText:SetWidth(maxW > 0 and maxW or barW)
@@ -688,6 +744,7 @@ function PlateMethods:RefreshNamePosition(localOnly)
         textSlotRight = { "RIGHT", "RIGHT", -2, 0 },
         textSlotLeft = { "LEFT", "LEFT", 2, 0 },
         textSlotCenter = { "CENTER", "CENTER", 0, 0 },
+        textSlotExtra = ns.GetExtraTextAnchor(),
     }
     for _, slotKey in ipairs(ns.textSlotKeys) do
         local fs = self[slotKey]
@@ -708,7 +765,7 @@ function PlateMethods:RefreshNamePosition(localOnly)
             local point = cfg[1]
             fs:SetJustifyH((point == "LEFT" or point == "RIGHT") and point or "CENTER")
             if GetTextSlot(slotKey) == "enemyName" then
-                local barW = ns.GetHealthBarWidth()
+                local barW = ns.GetHealthBarWidth(self)
                 local pct = DB().enemyNameWidthPct or 100
                 fs:SetWidth(max(1, barW * pct / 100))
             else
@@ -825,8 +882,8 @@ end
 
 function PlateMethods:ApplyAppearance()
     local db = DB()
-    local barW = ns.GetHealthBarWidth()
-    local barH = ns.GetHealthBarHeight()
+    local barW = ns.GetHealthBarWidth(self)
+    local barH = ns.GetHealthBarHeight(self)
 
     self:LayoutHealthBar(barW, barH)
 
@@ -973,6 +1030,11 @@ function PlateMethods:UpdateHealthColor()
     self.isFriendly = isFriendly
     self.isFriendlyPlayer = isFriendlyPlayer
     self.nameOnly = self.isFriendlyPlayer and db.friendlyNameOnly ~= false
+    -- Recycled plates change unit type; re-lay the bar when the
+    -- friendly-player size set starts or stops applying.
+    local friendlySized = (isFriendlyPlayer and not self.nameOnly) or nil
+    local resize = friendlySized ~= self.friendlySized
+    self.friendlySized = friendlySized
     if wasNameOnly ~= self.nameOnly then
         for _, slotKey in ipairs(ns.textSlotKeys) do
             local fs = self[slotKey]
@@ -1043,6 +1105,16 @@ function PlateMethods:UpdateHealthColor()
 
     self.health:SetStatusBarColor(finalR, finalG, finalB)
     self.applyingColor = false
+    if resize then self:ApplyBarSize() end
+end
+
+-- Size-dependent layout only (bar, name, cast bar); the cheap subset of
+-- ApplyAppearance for a plate whose unit type changed.
+function PlateMethods:ApplyBarSize()
+    self:LayoutHealthBar(GetHealthBarWidth(self), GetHealthBarHeight(self))
+    self:RefreshNamePosition()
+    self:UpdateNameWidth()
+    if ns.Cast and ns.Cast.ApplyStyle then ns.Cast:ApplyStyle(self) end
 end
 
 function PlateMethods:UpdateHealth()
@@ -1348,6 +1420,7 @@ StyleAuraSlots = function(plate)
         end
     end
 end
+ns.StyleAuraSlots = StyleAuraSlots
 
 local function SkinPlate(frame)
     if plates[frame] then return plates[frame] end
@@ -1479,8 +1552,20 @@ local function SkinPlate(frame)
             elseif find(point, "BOTTOM", 1, true) then
                 y = y + nativeH * 0.5
             end
+            relativePoint = relativePoint or point
+            -- The stock bar sits left of the root's centre to leave room for
+            -- the level text on its right. EUI has no such column, so keep
+            -- only the vertical placement and centre the bar on the root,
+            -- which the client centres over the unit. Otherwise every plate
+            -- (most visibly name-only friendly plates) is shifted left.
+            if not relativeTo or relativeTo == frame then
+                relativeTo = frame
+                relativePoint = relativePoint:gsub("LEFT", ""):gsub("RIGHT", "")
+                if relativePoint == "" then relativePoint = "CENTER" end
+                x = 0
+            end
             plate.nativeHealthRelativeTo = relativeTo or frame
-            plate.nativeHealthRelativePoint = relativePoint or point
+            plate.nativeHealthRelativePoint = relativePoint
             plate.nativeHealthCenterX = x
             plate.nativeHealthCenterY = y
         end
@@ -1566,6 +1651,10 @@ local function SkinPlate(frame)
     local textSlotCenter = overlayFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     textSlotCenter:SetPoint("CENTER", health, "CENTER", 0, 0)
     plate.textSlotCenter = textSlotCenter
+
+    local textSlotExtra = overlayFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    textSlotExtra:SetPoint("LEFT", health, "LEFT", 2, 0)
+    plate.textSlotExtra = textSlotExtra
 
     -- Cast Bar
     if ns.Cast and ns.Cast.CreateCastBar then

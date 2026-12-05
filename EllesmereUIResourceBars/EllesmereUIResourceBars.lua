@@ -978,6 +978,19 @@ end
 -------------------------------------------------------------------------------
 local _, playerClassFile = UnitClass("player")
 
+-- Power bar base fill: custom > class color (classColored) > power-type color.
+-- On ERB, not a file-scope local (this file is at the Lua 200-local cap).
+function ERB.ResolvePrimaryFillColor(pp, powerType)
+    if pp.customColored then return pp.fillR, pp.fillG, pp.fillB end
+    if pp.classColored then
+        local cc = CLASS_COLORS[playerClassFile]
+        if cc then return cc[1], cc[2], cc[3] end
+    end
+    local pc = POWER_COLORS[powerType]
+    if pc then return pc[1], pc[2], pc[3] end
+    return 1, 1, 1
+end
+
 -- Druid "hide bar text per form". isClassResource: Moonkin (31/35) is exempt on
 -- the class resource bar (shows Astral there); power/health keep it in "Caster".
 _G._ERB_TextHiddenByForm = function(cfg, isClassResource)
@@ -1070,6 +1083,7 @@ local DEFAULTS = {
             borderTexture = "solid",
             darkTheme   = false,
             customColored = false,
+            classColored  = false,  -- fill: class color instead of power-type color (when not customColored)
             fillR       = CUSTOM_FILL_DEFAULT[1], fillG = CUSTOM_FILL_DEFAULT[2], fillB = CUSTOM_FILL_DEFAULT[3], fillA = 1,
             fillOpacity = 100,  -- 0-100; below 100 the world shows through the fill
             bgR         = 0x11/255, bgG = 0x11/255, bgB = 0x11/255, bgA = 0.75,
@@ -3111,14 +3125,8 @@ local function BuildBars()
         -- base color to the gradient end color.
         local pft = primaryBar:GetStatusBarTexture()
         do
-            local fR, fG, fB, fA
-            if pp.customColored then
-                fR, fG, fB, fA = pp.fillR, pp.fillG, pp.fillB, 1
-            else
-                local pc = POWER_COLORS[cachedPrimary]
-                if pc then fR, fG, fB, fA = pc[1], pc[2], pc[3], 1
-                else fR, fG, fB, fA = 1, 1, 1, 1 end
-            end
+            local fR, fG, fB = ERB.ResolvePrimaryFillColor(pp, cachedPrimary)
+            local fA = 1
             if pp.gradientEnabled then
                 ApplyBarGradient(pft, pp.gradientDir or "HORIZONTAL",
                     fR, fG, fB, fA,
@@ -3864,13 +3872,7 @@ local function UpdatePrimaryBar()
     if (_ppTsEntry or _ppBandOn) and ft and UnitPowerPercent then
         -- Threshold curves are unavailable on WotLK, so retain the base fill.
         if _ppTextInstead then
-            local baseR, baseG, baseB
-            if pp.customColored then
-                baseR, baseG, baseB = pp.fillR, pp.fillG, pp.fillB
-            else
-                local pc = POWER_COLORS[cachedPrimary]
-                if pc then baseR, baseG, baseB = pc[1], pc[2], pc[3] else baseR, baseG, baseB = 1, 1, 1 end
-            end
+            local baseR, baseG, baseB = ERB.ResolvePrimaryFillColor(pp, cachedPrimary)
             -- Fill stays at base color.
             if pp.gradientEnabled then
                 ApplyBarGradient(ft, pp.gradientDir or "HORIZONTAL",
@@ -3881,9 +3883,7 @@ local function UpdatePrimaryBar()
             end
         end
     elseif not pp.customColored then
-        local r, g, b
-        local pc = POWER_COLORS[cachedPrimary]
-        if pc then r, g, b = pc[1], pc[2], pc[3] else r, g, b = 1, 1, 1 end
+        local r, g, b = ERB.ResolvePrimaryFillColor(pp, cachedPrimary)
         if pp.gradientEnabled then
             ApplyBarGradient(ft, pp.gradientDir or "HORIZONTAL",
                 r, g, b, 1,

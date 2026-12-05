@@ -2512,6 +2512,8 @@ local function StopProcGlow(icon)
     StopNativeGlow(glow)
     if fd then fd.procGlowActive = false end
 end
+ns.ShowProcGlow = ShowProcGlow
+ns.StopProcGlow = StopProcGlow
 
 -- Install hooks on ActionButtonSpellAlertManager (called once during init)
 local _procGlowHooksInstalled = false
@@ -5674,6 +5676,8 @@ local function RefreshCDMIconAppearance(barKey)
             StopNativeGlow(glowOv)
             if ifd then ifd.procGlowActive = false end
         end
+        -- Per-spell Proc Aura (3.3.5 proc signal): re-assert after the reset above.
+        if ns.CdmProcAura_OnIconRestyled then ns.CdmProcAura_OnIconRestyled(icon) end
 
         -- Apply initial cdState effect (hidden/glow) so the state is
         -- correct before the first desat tick and before the visibility

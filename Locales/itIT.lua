@@ -919,3 +919,10 @@ L["No spec macros for "] = "Nessuna macro di specializzazione per "
 L["OK"] = "OK"
 L["Spec"] = "Spec."
 L["Vers"] = "Vers."
+
+-- Cooldown Manager: Proc Aura
+L["Proc Aura"] = "Aura di attivazione"
+L["Aura IDs"] = "ID aura"
+L["Set Aura IDs..."] = "Imposta ID aura..."
+L["Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."] = "Fa brillare questa icona finché uno di questi benefici è attivo su di te. Inserisci gli ID incantesimo dei benefici, separati da virgole."
+L["|cffff6060[EllesmereUI]|r No valid spell IDs entered."] = "|cffff6060[EllesmereUI]|r Nessun ID incantesimo valido inserito."

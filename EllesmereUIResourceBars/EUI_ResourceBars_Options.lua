@@ -4103,13 +4103,31 @@ initFrame:SetScript("OnEvent", function(self)
                   setValue = function() end,
                   onClick = function()
                       local c = cfg(); if not c then return end
-                      c.customColored = false; RebuildPower()
+                      c.customColored = false; c.classColored = false; RebuildPower()
                       EllesmereUI:RefreshPage()
                   end,
                   refreshAlpha = function()
                       local c = cfg()
-                      local isPowerColored = not c or not c.customColored
+                      local isPowerColored = not c or (not c.customColored and not c.classColored)
                       return isPowerColored and 1 or 0.3
+                  end },
+                { tooltip = "Class Colored",
+                  getValue = function()
+                      local _, classFile = UnitClass("player")
+                      local cc = classFile and EllesmereUI.GetClassColor and EllesmereUI.GetClassColor(classFile)
+                      if cc then return cc.r, cc.g, cc.b, 1 end
+                      return 1, 1, 1, 1
+                  end,
+                  setValue = function() end,
+                  onClick = function()
+                      local c = cfg(); if not c then return end
+                      c.customColored = false; c.classColored = true; RebuildPower()
+                      EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function()
+                      local c = cfg()
+                      local isClassColored = c and not c.customColored and c.classColored
+                      return isClassColored and 1 or 0.3
                   end },
         }, { disabled = powerOff, disabledTooltip = powerDisTip })
         if not ctx.advanced and ctx.syncRows then

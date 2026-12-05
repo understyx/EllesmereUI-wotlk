@@ -4805,3 +4805,10 @@ L["Separate Buff Color"] = "Отдельный цвет баффа"
 L["Buff Duration Color"] = "Цвет длительности баффа"
 L["Show Buff Duration (No Swipe)"] = "Показывать длительность баффа (без затемнения)"
 L["Normal Swipe"] = "Обычное затемнение"
+
+-- Cooldown Manager: Proc Aura
+L["Proc Aura"] = "Аура срабатывания"
+L["Aura IDs"] = "ID аур"
+L["Set Aura IDs..."] = "Указать ID аур..."
+L["Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."] = "Подсвечивать этот значок, пока на вас действует любой из этих эффектов. Введите ID заклинаний эффектов через запятую."
+L["|cffff6060[EllesmereUI]|r No valid spell IDs entered."] = "|cffff6060[EllesmereUI]|r Не введено ни одного действительного ID заклинания."

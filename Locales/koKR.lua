@@ -5920,3 +5920,10 @@ L["Separate Buff Color"] = "강화 효과 색상 분리"
 L["Buff Duration Color"] = "강화 효과 지속시간 색상"
 L["Show Buff Duration (No Swipe)"] = "강화 효과 지속시간 표시 (스와이프 없음)"
 L["Normal Swipe"] = "일반 회전 효과"
+
+-- Cooldown Manager: Proc Aura
+L["Proc Aura"] = "발동 효과"
+L["Aura IDs"] = "효과 ID"
+L["Set Aura IDs..."] = "효과 ID 설정..."
+L["Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."] = "이 강화 효과 중 하나라도 자신에게 있으면 이 아이콘을 반짝이게 합니다. 강화 효과의 주문 ID를 쉼표로 구분하여 입력하세요."
+L["|cffff6060[EllesmereUI]|r No valid spell IDs entered."] = "|cffff6060[EllesmereUI]|r 유효한 주문 ID가 입력되지 않았습니다."

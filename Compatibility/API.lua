@@ -1935,7 +1935,9 @@ if not C_Spell then
         start = start or 0
         duration = duration or 0
         modRate = modRate or 1
-        local isActive = start > 0 and duration > 0
+        -- The 3.3.5 client can keep returning the last start/duration after the
+        -- cooldown has run out; treat an expired window as inactive.
+        local isActive = start > 0 and duration > 0 and GetTime() < start + duration
         return {
             startTime = start,
             duration = duration,

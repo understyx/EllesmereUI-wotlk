@@ -1729,6 +1729,15 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
     pending:Show()
 end
 
+-- Explicit cd-state re-evaluation for drivers that never call SetDesaturated.
+-- The 3.3.5 compat viewer (Compatibility/CooldownViewer.lua) only desaturates
+-- execute-style icons, so it calls this on every cooldown start/end edge instead.
+function ns.CdmEvalCdState(frame)
+    local fd = frame and hookFrameData[frame]
+    local eval = fd and fd._cdStateEval
+    if eval then eval() end
+end
+
 -------------------------------------------------------------------------------
 --  Hidden (CD Ready) on charge spells: refill-edge coverage
 --
@@ -2991,7 +3000,7 @@ local function DecorateFrame(frame, barData)
         -- This hook is independent from onDesatChange (hideActive) above.
         if fd.tex and not fd._cdStateHooked then
             fd._cdStateHooked = true
-            hooksecurefunc(fd.tex, "SetDesaturated", function()
+            local function cdStateEval()
                 if fd._isProcessingOverride then return end
                 local fc2 = _ecmeFC[frame]
                 local sid2 = fc2 and fc2.spellID
@@ -3189,7 +3198,9 @@ local function DecorateFrame(frame, barData)
                     pending.ss2 = ss2
                     pending:Show()
                 end
-            end)
+            end
+            fd._cdStateEval = cdStateEval
+            hooksecurefunc(fd.tex, "SetDesaturated", cdStateEval)
         end
 
         -- Desaturate When Not Active: additive hook on SetDesaturated AND

@@ -61,6 +61,9 @@ local defaults = {
         barTexture      = "blizzard",
         showLabels      = true,
         showTimer       = true,
+        timerFormat     = "remaining",  -- "remaining","remainingTotal","elapsed","elapsedTotal"
+        timerDecimals   = 1,            -- 0-2
+        timerPosition   = "right",      -- "left","center","right"
         fontSize        = 10,
         showBorder      = true,
         hunterMeleeDoesNotResetRanged = true,
@@ -215,21 +218,55 @@ local function SetBarStyle(bar, label, color)
     bar.timerText:SetFont(font, p.fontSize, outline)
     bar.timerText:SetText("")
     bar._timerShown = nil
+    local tpos = p.timerPosition or "right"
+    local tpoint = (tpos == "left" and "LEFT") or (tpos == "center" and "CENTER") or "RIGHT"
+    bar.timerText:ClearAllPoints()
+    bar.timerText:SetPoint(tpoint, bar, tpoint, (tpoint == "LEFT" and 3) or (tpoint == "RIGHT" and -3) or 0, 0)
+    bar.timerText:SetJustifyH(tpoint)
+    -- Labels sit centred; move them aside so a centred timer stays readable.
+    bar.text:ClearAllPoints()
+    if tpoint == "CENTER" then
+        bar.text:SetPoint("LEFT", bar, "LEFT", 3, 0)
+    else
+        bar.text:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    end
     if p.showTimer ~= false then bar.timerText:Show() else bar.timerText:Hide() end
 end
 
--- Remaining swing time, rewritten only when the shown tenth changes so the
--- per-frame driver does not re-layout the FontString every frame.
+-- Swing timer text (remaining or elapsed, optionally "/ swing speed").
+-- Rewritten only when the shown value changes at the chosen precision, so
+-- the per-frame driver does not re-layout the FontString every frame.
+local TIMER_FMT = { [0] = "%.0f", [1] = "%.1f", [2] = "%.2f" }
+local TIMER_FMT_TOTAL = { [0] = "%.0f / %.0f", [1] = "%.1f / %.1f", [2] = "%.2f / %.2f" }
 local function UpdateTimerText(bar, remaining)
     local fs = bar.timerText
     if not fs then return end
-    local tenths = remaining and remaining > 0 and math.floor(remaining * 10 + 0.5) or nil
-    if bar._timerShown == tenths then return end
-    bar._timerShown = tenths
-    if tenths then
-        fs:SetFormattedText("%.1f", tenths / 10)
-    else
+    local p = Profile()
+    local fmt = p and p.timerFormat or "remaining"
+    local dec = p and tonumber(p.timerDecimals) or 1
+    if dec < 0 or dec > 2 then dec = 1 end
+    local q = 10 ^ dec
+    local total = bar.duration
+    local value = remaining
+    if value and value > 0 and (fmt == "elapsed" or fmt == "elapsedTotal") then
+        value = total and (total - remaining) or nil
+        if value and value < 0 then value = 0 end
+    end
+    local withTotal = (fmt == "remainingTotal" or fmt == "elapsedTotal") and total and total > 0
+    local key
+    if remaining and remaining > 0 and value then
+        key = math.floor(value * q + 0.5)
+        if withTotal then key = key * 100000 + math.floor(total * q + 0.5) end
+        key = key * 10 + dec
+    end
+    if bar._timerShown == key then return end
+    bar._timerShown = key
+    if not key then
         fs:SetText("")
+    elseif withTotal then
+        fs:SetFormattedText(TIMER_FMT_TOTAL[dec], value, total)
+    else
+        fs:SetFormattedText(TIMER_FMT[dec], value)
     end
 end
 

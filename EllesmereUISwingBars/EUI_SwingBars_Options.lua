@@ -24,6 +24,13 @@ initFrame:SetScript("OnEvent", function(self)
         if ns.Apply then ns.Apply() end
     end
 
+    local function TimerDisabled()
+        return Disabled() or P().showTimer == false
+    end
+    local function TimerDisabledTip()
+        return Disabled() and "Swingbars" or "Show Swing Timer"
+    end
+
     local function ColorGetter(key)
         return function()
             local c = P()[key]
@@ -117,7 +124,30 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = Disabled, disabledTooltip = "Swingbars",
               getValue = function() return P().showTimer ~= false end,
               setValue = function(v) P().showTimer = v and true or false; Apply(); EllesmereUI:RefreshPage() end },
-            nil
+            { type = "dropdown", text = "Timer Format",
+              values = {
+                  remaining      = "Time Left",
+                  remainingTotal = "Time Left / Swing Speed",
+                  elapsed        = "Elapsed",
+                  elapsedTotal   = "Elapsed / Swing Speed",
+              },
+              order = { "remaining", "remainingTotal", "elapsed", "elapsedTotal" },
+              disabled = TimerDisabled, disabledTooltip = TimerDisabledTip,
+              getValue = function() return P().timerFormat or "remaining" end,
+              setValue = function(v) P().timerFormat = v; Apply() end }
+        ); y = y - h
+
+        _, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Timer Position",
+              values = { left = "Left", center = "Center", right = "Right" },
+              order = { "left", "center", "right" },
+              disabled = TimerDisabled, disabledTooltip = TimerDisabledTip,
+              getValue = function() return P().timerPosition or "right" end,
+              setValue = function(v) P().timerPosition = v; Apply() end },
+            { type = "slider", text = "Timer Decimals", min = 0, max = 2, step = 1,
+              disabled = TimerDisabled, disabledTooltip = TimerDisabledTip,
+              getValue = function() return P().timerDecimals or 1 end,
+              setValue = function(v) P().timerDecimals = v; Apply() end }
         ); y = y - h
 
         _, h = W:Spacer(parent, y, 20); y = y - h

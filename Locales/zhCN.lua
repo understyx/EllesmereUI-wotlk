@@ -6457,3 +6457,10 @@ L["Separate Buff Color"] = "单独的增益颜色"
 L["Buff Duration Color"] = "增益持续时间颜色"
 L["Show Buff Duration (No Swipe)"] = "显示增益持续时间（无转圈）"
 L["Normal Swipe"] = "正常冷却动画"
+
+-- Cooldown Manager: Proc Aura
+L["Proc Aura"] = "触发光环"
+L["Aura IDs"] = "光环 ID"
+L["Set Aura IDs..."] = "设置光环 ID..."
+L["Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."] = "当你身上有其中任一增益效果时，此图标发光。输入增益效果的法术 ID，用逗号分隔。"
+L["|cffff6060[EllesmereUI]|r No valid spell IDs entered."] = "|cffff6060[EllesmereUI]|r 未输入有效的法术 ID。"

@@ -5747,3 +5747,10 @@ L["PALADIN"] = "PALADIN"
 L["Position %d"] = "Position %d"
 L["Positions"] = "Positions"
 L["c"] = "c"
+
+-- Cooldown Manager: Proc Aura
+L["Proc Aura"] = "Aura de déclenchement"
+L["Aura IDs"] = "ID d'aura"
+L["Set Aura IDs..."] = "Définir les ID d'aura..."
+L["Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."] = "Fait briller cette icône tant que l'un de ces buffs est actif sur vous. Saisissez les ID de sort des buffs, séparés par des virgules."
+L["|cffff6060[EllesmereUI]|r No valid spell IDs entered."] = "|cffff6060[EllesmereUI]|r Aucun ID de sort valide saisi."

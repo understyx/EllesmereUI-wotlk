@@ -5311,3 +5311,10 @@ L["PALADIN"] = "PALADIN"
 L["Position %d"] = "Position %d"
 L["g"] = "g"
 L["s"] = "s"
+
+-- Cooldown Manager: Proc Aura
+L["Proc Aura"] = "Proc-Aura"
+L["Aura IDs"] = "Aura-IDs"
+L["Set Aura IDs..."] = "Aura-IDs festlegen..."
+L["Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."] = "Lässt dieses Symbol leuchten, solange einer dieser Stärkungszauber auf dir aktiv ist. Gib die Zauber-IDs der Stärkungszauber durch Kommas getrennt ein."
+L["|cffff6060[EllesmereUI]|r No valid spell IDs entered."] = "|cffff6060[EllesmereUI]|r Keine gültigen Zauber-IDs eingegeben."

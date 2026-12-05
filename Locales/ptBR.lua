@@ -918,3 +918,10 @@ L["OneBank"] = "Banco Único"
 L["Racial"] = "Racial"
 L["Total"] = "Total"
 L["c"] = "c"
+
+-- Cooldown Manager: Proc Aura
+L["Proc Aura"] = "Aura de Ativação"
+L["Aura IDs"] = "IDs de Aura"
+L["Set Aura IDs..."] = "Definir IDs de Aura..."
+L["Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."] = "Faz este ícone brilhar enquanto qualquer um destes bônus estiver ativo em você. Insira os IDs de feitiço dos bônus, separados por vírgulas."
+L["|cffff6060[EllesmereUI]|r No valid spell IDs entered."] = "|cffff6060[EllesmereUI]|r Nenhum ID de feitiço válido foi inserido."

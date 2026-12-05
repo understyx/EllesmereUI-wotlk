@@ -953,6 +953,30 @@ local function RefreshAdapterVisual(frame)
             isActive and duration > 0 and 1 or 0)
     end
     if recolorCdText and ns.ApplyCdTextStateColor then ns.ApplyCdTextStateColor(frame) end
+    -- Cooldown State Effects (hide / lower alpha / ready glow) are driven by a
+    -- SetDesaturated hook on retail, where Blizzard repaints the icon at every
+    -- cooldown transition. This adapter never does that for plain cooldowns, so
+    -- signal the start/end edges explicitly. GCDs (<= 1.6s) are not edges. 3.3.5
+    -- fires no event when a cooldown expires, so a timer covers the end edge.
+    if ns.CdmEvalCdState and def.trackingType ~= "aura" and def.trackingType ~= "debuff" then
+        local cdStart = state and state.cooldownStart or 0
+        local cdDur = state and state.cooldownDuration or 0
+        local cdEnd = (cdStart > 0 and cdDur > 1.6) and (cdStart + cdDur) or 0
+        local now = GetTime()
+        if cdEnd <= now then cdEnd = 0 end
+        if cdEnd ~= (frame._cdStateEdgeEnd or 0) then
+            frame._cdStateEdgeEnd = cdEnd
+            ns.CdmEvalCdState(frame)
+            if cdEnd > 0 and C_Timer and C_Timer.After then
+                C_Timer.After(cdEnd - now + 0.05, function()
+                    if frame._cdStateEdgeEnd == cdEnd then
+                        frame._cdStateEdgeEnd = 0
+                        ns.CdmEvalCdState(frame)
+                    end
+                end)
+            end
+        end
+    end
     -- Fire the CDM's SetSwipeColor hook so Active State Glow / Border follow
     -- the buff window. Only on a flip, never per update.
     if activeFlip and frame.Cooldown and frame.Cooldown.SetSwipeColor then

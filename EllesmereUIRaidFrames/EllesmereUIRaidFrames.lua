@@ -1146,6 +1146,22 @@ local function PixelSnap(value)
     return floor(value / onePixel + 0.5 + 0.001) * onePixel
 end
 
+-- Pin `frame`'s TOPLEFT at screen coords (l, t) -- UIParent bottom-left space,
+-- the same space GetLeft/GetTop and ns._RFTierTopLeft use -- but anchored to
+-- UIParent's CENTER rather than its BOTTOMLEFT. unlockPos is stored
+-- CENTER-relative, so a CENTER anchor keeps the frame where the user put it
+-- when UIParent's size in UI units changes (UI Scale / uiScale CVar re-apply,
+-- resolution or window resize). A BOTTOMLEFT anchor froze the absolute
+-- distance from the bottom-left corner instead, so every scale change after
+-- the position was applied shifted the raid frames (and a save in that state
+-- persisted the shifted spot).
+local function AnchorTopLeftCentered(frame, l, t)
+    local cx, cy = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "CENTER", PixelSnap(l - cx), PixelSnap(t - cy))
+end
+ns._RFAnchorTopLeftCentered = AnchorTopLeftCentered
+
 -------------------------------------------------------------------------------
 --  Font helper (matches UF/CDM pattern)
 -------------------------------------------------------------------------------
@@ -8134,8 +8150,7 @@ ns._LayoutGroupsImpl = function()
             local snappedL = PixelSnap(l)
             local snappedT = PixelSnap(t)
             if abs(l - snappedL) > 0.01 or abs(t - snappedT) > 0.01 then
-                containerFrame:ClearAllPoints()
-                containerFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", snappedL, snappedT)
+                AnchorTopLeftCentered(containerFrame, snappedL, snappedT)
             end
         end
     end
@@ -8819,8 +8834,30 @@ ns._ApplyTierOffset = function()
     local x, y = ns._RFTierTopLeft(tw, th, ug, gg,
         (ov and ov.offsetX) or 0, (ov and ov.offsetY) or 0)
     if not x then return end
-    containerFrame:ClearAllPoints()
-    containerFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", PixelSnap(x), PixelSnap(y))
+    AnchorTopLeftCentered(containerFrame, x, y)
+end
+
+-- Re-derive the container position after any UI scale / resolution change.
+-- The CENTER anchor already keeps it in place; this re-runs the physical
+-- pixel snap against the new grid. EllesmereUI's own PP.SetUIScale calls
+-- UIParent:SetScale() directly (no UI_SCALE_CHANGED), so hook it too.
+-- Debounced: the UI Scale slider can fire many times per second.
+do
+    local pending
+    local function Reapply()
+        if pending then pending:Cancel() end
+        pending = C_Timer.NewTimer(0.35, function()
+            pending = nil
+            if ns._ApplyTierOffset then ns._ApplyTierOffset() end
+        end)
+    end
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("UI_SCALE_CHANGED")
+    f:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    f:SetScript("OnEvent", Reapply)
+    if EllesmereUI and EllesmereUI.PP and EllesmereUI.PP.SetUIScale then
+        hooksecurefunc(EllesmereUI.PP, "SetUIScale", Reapply)
+    end
 end
 
 -- TEMP DEBUG (read-only, prints only): diagnose the vertical-group-growth
@@ -14174,7 +14211,7 @@ local function RefreshPreview()
             previewContainer:SetPoint(se.point, UIParent, se.relPoint or se.point,
                 PixelSnap(se.x or 0), PixelSnap(se.y or 0))
         elseif bl then
-            previewContainer:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", PixelSnap(bl), PixelSnap(bt))
+            AnchorTopLeftCentered(previewContainer, bl, bt)
         else
             previewContainer:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         end
@@ -14185,8 +14222,7 @@ local function RefreshPreview()
             local snappedL = PixelSnap(l)
             local snappedT = PixelSnap(t)
             if abs(l - snappedL) > 0.01 or abs(t - snappedT) > 0.01 then
-                previewContainer:ClearAllPoints()
-                previewContainer:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", snappedL, snappedT)
+                AnchorTopLeftCentered(previewContainer, snappedL, snappedT)
             end
         end
     end
@@ -14548,7 +14584,7 @@ ns._ShowSizePreview = function(tier)
     -- ns._RFTierTopLeft -- the preview lands exactly where live lands.
     local px, py = ns._RFTierTopLeft(totalW, totalH, unitGrowth, groupGrowth, tierOX, tierOY)
     if px then
-        container:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", PixelSnap(px), PixelSnap(py))
+        AnchorTopLeftCentered(container, px, py)
     else
         container:SetPoint("CENTER", UIParent, "CENTER", tierOX, tierOY)
     end

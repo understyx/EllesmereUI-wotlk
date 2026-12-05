@@ -5357,3 +5357,10 @@ L["Normal Swipe"] = "正常轉圈動畫"
 L["C: "] = "游標："
 L["N/A"] = "不適用"
 L["P: %.0f, %.0f"] = "玩家：%.0f, %.0f"
+
+-- Cooldown Manager: Proc Aura
+L["Proc Aura"] = "觸發光環"
+L["Aura IDs"] = "光環 ID"
+L["Set Aura IDs..."] = "設定光環 ID..."
+L["Glow this icon while any of these buffs is on you. Enter buff spell IDs, separated by commas."] = "當你身上有其中任一增益效果時，此圖示發光。輸入增益效果的法術 ID，以逗號分隔。"
+L["|cffff6060[EllesmereUI]|r No valid spell IDs entered."] = "|cffff6060[EllesmereUI]|r 未輸入有效的法術 ID。"
