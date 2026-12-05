@@ -819,18 +819,6 @@ local function MapCast(rule)
     _needCast = true
 end
 
-local function AddRule(rule)
-    _rules[#_rules + 1] = rule
-    local tr = rule.trigger
-    if tr == "aura" then
-        _auraRules[#_auraRules + 1] = rule; _needAura = true
-    elseif type(tr) == "function" then
-        _customRules[#_customRules + 1] = rule; _needCast = true
-    else  -- "cast"
-        MapCast(rule)
-    end
-end
-
 -- ---------------------------------------------------------------------------
 --  Re-sync a single overlay after its underlying icon was restyled.
 -- ---------------------------------------------------------------------------
@@ -902,7 +890,7 @@ function ns.SyncCooldownAuraTracking()
             if type(sid) == "number" and type(entry) == "table"
                and rawget(entry, "trackBuffDuration") == true then
                 set = set or {}
-                set[sid] = true
+                set[sid] = rawget(entry, "buffDurNoSwipe") and "noswipe" or true
             end
         end
     end

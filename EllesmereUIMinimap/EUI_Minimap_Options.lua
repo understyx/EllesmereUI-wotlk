@@ -36,27 +36,14 @@ initFrame:SetScript("OnEvent", function(self)
         return db and db.profile
     end
 
-    local function ChatDB()
-        local p = DB()
-        return p and p.chat
-    end
-
     local function MinimapDB()
         local p = DB()
         return p and p.minimap
     end
 
-    local function FriendsDB()
-        local p = DB()
-        return p and p.friends
-    end
-
     ---------------------------------------------------------------------------
     --  Refresh helpers
     ---------------------------------------------------------------------------
-    local function RefreshChat()
-        if _G._EBS_ApplyChat then _G._EBS_ApplyChat() end
-    end
 
     local function RefreshMinimap()
         if _G._EMM_ApplyMinimap then _G._EMM_ApplyMinimap() end
@@ -65,10 +52,6 @@ initFrame:SetScript("OnEvent", function(self)
     local function FullRebuildMinimap()
         if _G._EMM_FullRebuildMinimap then _G._EMM_FullRebuildMinimap()
         else RefreshMinimap() end
-    end
-
-    local function RefreshFriends()
-        if _G._EBS_ApplyFriends then _G._EBS_ApplyFriends() end
     end
 
     local function RefreshAll()

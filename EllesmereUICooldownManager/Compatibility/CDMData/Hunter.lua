@@ -7,16 +7,7 @@ local CDM_CATEGORY_UTILITY   = 2
 local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
+local HasTalent = ns.CDM_HasTalent
 
 local function HasPetSpellByID(spellID)
     if not HasPetSpells or not GetSpellBookItemName or not GetSpellInfo then
@@ -58,7 +49,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 18) -- BM: Bestial Wrath
+            return HasTalent(19574) -- BM: Bestial Wrath
         end,
         resolveSpellID = function()
             return 19574
@@ -86,7 +77,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 11) -- MM: Readiness
+            return HasTalent(23989) -- MM: Readiness
         end,
         resolveSpellID = function()
             return 23989
@@ -116,7 +107,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 27) -- MM: Chimera Shot
+            return HasTalent(53209) -- MM: Chimera Shot
         end,
         resolveSpellID = function()
             return 53209
@@ -135,7 +126,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 28) -- Surv: Explosive Shot
+            return HasTalent(53301) -- Surv: Explosive Shot
         end,
         resolveSpellID = function()
             return 60053
@@ -154,7 +145,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 24) -- Surv: Black Arrow
+            return HasTalent(3674) -- Surv: Black Arrow
         end,
         resolveSpellID = function()
             return 63672
@@ -231,7 +222,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 14) -- MM: Silencing Shot
+            return HasTalent(34490) -- MM: Silencing Shot
         end,
         resolveSpellID = function()
             return 34490
@@ -249,7 +240,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 6) -- Surv: Scatter Shot
+            return HasTalent(19503) -- Surv: Scatter Shot
         end,
         resolveSpellID = function()
             return 19503
@@ -268,7 +259,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 18) -- Surv: Wyvern Sting
+            return HasTalent(19386) -- Surv: Wyvern Sting
         end,
         resolveSpellID = function()
             return 49012
@@ -286,7 +277,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 12) -- BM: Intimidation
+            return HasTalent(19577) -- BM: Intimidation
         end,
         resolveSpellID = function()
             return 19577
@@ -360,7 +351,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 20) -- Surv: Lock and Load
+            return HasTalent(56342) -- Surv: Lock and Load
         end,
         resolveSpellID = function()
             return 56453
@@ -381,7 +372,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 12) -- MM: Improved Steady Shot
+            return HasTalent(53221) -- MM: Improved Steady Shot
         end,
         resolveSpellID = function()
             return 53220

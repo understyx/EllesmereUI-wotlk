@@ -535,27 +535,6 @@ local function LayoutFlyoutButtons()
     end
 end
 
-local function RestoreFlyoutButtons()
-    for btn, saved in pairs(flyoutSavedParents) do
-        RestoreButtonDecorations(btn)
-        if GetFFD(btn).flyoutRing then GetFFD(btn).flyoutRing:Hide() end
-        if btn.SetFixedFrameStrata then btn:SetFixedFrameStrata(false) end
-        if btn.SetFixedFrameLevel then btn:SetFixedFrameLevel(false) end
-        btn:SetParent(saved.parent)
-        btn:SetFrameStrata(saved.strata)
-        btn:ClearAllPoints()
-        if saved.point and saved.relTo then
-            btn:SetPoint(saved.point, saved.relTo, saved.relPoint, saved.x, saved.y)
-        end
-        -- Re-hide on the minimap surface
-        _suppressVisTrack = true
-        btn:Hide()
-        btn:SetAlpha(0)
-        _suppressVisTrack = false
-    end
-    wipe(flyoutSavedParents)
-end
-
 -- Grow Tooltip/Popup: which way the popups (M+ portals flyout, button group
 -- flyout) and the custom tooltips open out from their buttons. All consumers
 -- share one direction. Auto follows Button Row Position: vertical rows
@@ -1242,14 +1221,6 @@ local function HideMinimapChild(btn)
     end
 end
 
-local function ShowMinimapChild(btn)
-    _suppressVisTrack = true
-    btn:SetAlpha(1)
-    btn:EnableMouse(true)
-    btn:Show()
-    _suppressVisTrack = false
-end
-
 -- Pin/POI frame patterns to exclude from the flyout (HandyNotes, TomTom, etc.)
 local flyoutPinPatterns = {
     "^HandyNotes",
@@ -1358,13 +1329,6 @@ local function HideAllMinimapButtons()
             end
         end
     end
-end
-
-local function ShowAllMinimapButtons()
-    for _, btn in ipairs(cachedAddonButtons) do
-        ShowMinimapChild(btn)
-    end
-    wipe(cachedAddonButtons)
 end
 
 -------------------------------------------------------------------------------
@@ -2947,26 +2911,6 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
     -- Mouseover Extra Buttons: apply after layout so the managed-button list and
     -- their alpha reflect the current shown/hidden state.
     MO_Refresh(p)
-end
-
-local function RestoreIndicatorFrames()
-    -- Hide our custom indicator buttons
-    for _, btn in pairs(_customIndicators) do
-        if btn and btn.Hide then btn:Hide() end
-    end
-    -- Restore Blizzard originals
-    local tracking = (MinimapCluster and MinimapCluster.Tracking) or _G.MiniMapTracking
-    if tracking then tracking:SetAlpha(1); tracking:EnableMouse(true) end
-    local gameTime = _G.GameTimeFrame
-    if gameTime then gameTime:SetAlpha(1); gameTime:EnableMouse(true) end
-    local indicator = MinimapCluster and MinimapCluster.IndicatorFrame
-    if indicator then
-        if indicator.MailFrame then indicator.MailFrame:SetAlpha(1); indicator.MailFrame:EnableMouse(true) end
-    elseif _G.MiniMapMailFrame then
-        _G.MiniMapMailFrame:SetAlpha(1)
-        _G.MiniMapMailFrame:EnableMouse(true)
-    end
-    if indicatorBg then indicatorBg:Hide() end
 end
 
 -------------------------------------------------------------------------------

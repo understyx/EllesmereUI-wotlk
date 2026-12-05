@@ -421,15 +421,6 @@ local function ShowFirstInstallPopup()
         doneBrd:SetColor(EG.r, EG.g, EG.b, 0.9)
     end)
 
-    local function HasChanges()
-        for _, row in ipairs(allRows) do
-            if not row._informational and row._checked ~= initialState[row._entry.label] then
-                return true
-            end
-        end
-        return false
-    end
-
     local function RefreshButtonLabel()
         -- Picking addons always ends in a reload so the enable/disable choices
         -- take effect, so the button always reads "Reload UI".

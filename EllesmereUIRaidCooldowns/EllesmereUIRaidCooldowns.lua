@@ -129,6 +129,23 @@ local function ShortName(name)
     return name and name:match("^[^-]+") or name
 end
 
+-- Realm-stripped name cut to the group's max length in characters (0 or nil
+-- keeps the full name). Counts UTF-8 characters so non-Latin names never get
+-- split mid-byte.
+local UTF8_CHAR = "[%z\1-\127\194-\244][\128-\191]*"
+local function DisplayName(name, group)
+    name = ShortName(name)
+    local maxLen = group and group.nameMaxLength or 0
+    if not name or maxLen <= 0 then return name end
+    local count, cut = 0, nil
+    for char in name:gmatch(UTF8_CHAR) do
+        count = count + 1
+        if count > maxLen then return name:sub(1, cut) end
+        cut = (cut or 0) + #char
+    end
+    return name
+end
+
 local function ForEachGroupUnit(fn)
     local raidCount = GetNumRaidMembers and GetNumRaidMembers() or 0
     if raidCount > 0 then
@@ -510,9 +527,9 @@ local function AcquireRow(parent)
         row.iconTime = row.iconOverlay:CreateFontString(nil, "OVERLAY")
         row.iconTime:SetPoint("CENTER", row.iconOverlay, "CENTER", 0, 2)
         row.iconName = row.iconOverlay:CreateFontString(nil, "OVERLAY")
-        row.iconName:SetPoint("BOTTOMLEFT", row.iconOverlay, "BOTTOMLEFT", 1, 2)
-        row.iconName:SetPoint("BOTTOMRIGHT", row.iconOverlay, "BOTTOMRIGHT", -1, 2)
         row.iconName:SetJustifyH("CENTER")
+        row.iconTarget = row.iconOverlay:CreateFontString(nil, "OVERLAY")
+        row.iconTarget:SetJustifyH("CENTER")
         row:SetScript("OnClick", function(self, button)
             if RCD.preview then return end
             local data = self._data
@@ -586,9 +603,46 @@ local function StyleFont(fontString, path, size, outline, useShadow)
     fontString:SetFont(path, size, outline)
 end
 
+-- Icon-mode label anchors: { point on label, point on icon, inset y }.
+-- "above"/"below" sit outside the icon; the grid reserves room for them.
+local ICON_TEXT_ANCHORS = {
+    top    = { "TOP", "TOP", -2 },
+    center = { "CENTER", "CENTER", 0 },
+    bottom = { "BOTTOM", "BOTTOM", 2 },
+    above  = { "BOTTOM", "TOP", 1 },
+    below  = { "TOP", "BOTTOM", -1 },
+}
+
+local function IconTextPosition(group, which)
+    if which == "target" then return group.iconTargetPos or "none" end
+    return group.iconNamePos or "bottom"
+end
+
+-- Label font size: the group's explicit size, else scaled from the icon.
+function RCD.IconLabelFontSize(group, size, which)
+    local explicit = group and (which == "target" and group.iconTargetSize or group.iconNameSize)
+    return explicit or math.max(7, math.floor(size * 0.24))
+end
+
+function RCD.IconLabelHeight(group, size, which)
+    return RCD.IconLabelFontSize(group, size, which) + 2
+end
+
+local function PlaceIconText(fontString, row, size, pos, x, y, freeWidth, height)
+    local anchor = ICON_TEXT_ANCHORS[pos]
+    fontString:ClearAllPoints()
+    if not anchor then fontString:Hide(); return end
+    fontString:SetPoint(anchor[1], row.iconOverlay, anchor[2], x or 0, anchor[3] + (y or 0))
+    -- With a max name length set, the name is already shortened by
+    -- character count, so let it overflow the icon rather than clip it.
+    fontString:SetWidth(freeWidth and 0 or math.max(1, size - 2))
+    fontString:SetHeight(height)
+    fontString:Show()
+end
+
 -- Geometry, fonts, and borders only change with settings, so they are applied
 -- once per style generation rather than on every countdown tick.
-local function StyleIconRow(row, size)
+local function StyleIconRow(row, size, group)
     local db = DB()
     row:SetSize(size, size)
     row.barFrame:Hide()
@@ -605,8 +659,24 @@ local function StyleIconRow(row, size)
     if outline == "" then outline = "OUTLINE" end
     local useShadow = EUI.GetFontUseShadow and EUI.GetFontUseShadow("raidCooldowns") or false
     StyleFont(row.iconTime, font, math.max(9, math.floor(size * 0.36)), outline, useShadow)
-    StyleFont(row.iconName, font, math.max(7, math.floor(size * 0.24)), outline, useShadow)
-    row.iconName:SetHeight(math.max(7, math.floor(size * 0.24)) + 2)
+    StyleFont(row.iconName, font, RCD.IconLabelFontSize(group, size, "name"), outline, useShadow)
+    StyleFont(row.iconTarget, font, RCD.IconLabelFontSize(group, size, "target"), outline, useShadow)
+    local nameH = RCD.IconLabelHeight(group, size, "name")
+    local targetH = RCD.IconLabelHeight(group, size, "target")
+    local namePos, targetPos = IconTextPosition(group, "name"), IconTextPosition(group, "target")
+    -- When both labels share a slot, stack the target away from the icon
+    -- (or downward inside it) instead of drawing them on top of each other.
+    local stack = 0
+    if namePos == targetPos then
+        -- Edge-anchored slots shift by the name's height; centered labels
+        -- shift by both half-heights so differing sizes sit flush.
+        local shift = targetPos == "center" and (nameH + targetH) / 2 or nameH
+        stack = (targetPos == "above" or targetPos == "bottom") and shift or -shift
+    end
+    local freeWidth = (group.nameMaxLength or 0) > 0
+    PlaceIconText(row.iconName, row, size, namePos, group.iconNameX, group.iconNameY, freeWidth, nameH)
+    PlaceIconText(row.iconTarget, row, size, targetPos,
+        group.iconTargetX, (group.iconTargetY or 0) + stack, freeWidth, targetH)
 end
 
 local function StyleRow(row, group, width, height)
@@ -620,7 +690,7 @@ local function StyleRow(row, group, width, height)
     end
     row._styleGen, row._styleW, row._styleH, row._styleIcon = RCD.styleGen, width, height, showIcon
     row._styleMode = iconMode
-    if iconMode then return StyleIconRow(row, height) end
+    if iconMode then return StyleIconRow(row, height, group) end
 
     row:SetSize(width, height)
     row.barFrame:Show()
@@ -671,11 +741,16 @@ local function StyleRow(row, group, width, height)
     row.spellText:SetPoint("RIGHT", row.timeText, "LEFT", -4, 0)
 end
 
-local function LayoutIcon(row, data)
+local function LayoutIcon(row, data, group)
     local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[data.class]
     local ready = data.remaining <= 0
-    row.iconName:SetText(ShortName(data.name) or "Unknown")
+    row.iconName:SetText(DisplayName(data.name, group) or "Unknown")
     row.iconName:SetTextColor(color and color.r or 1, color and color.g or 1, color and color.b or 1)
+    if row.iconTarget:IsShown() then
+        local tColor = RAID_CLASS_COLORS and data.targetClass and RAID_CLASS_COLORS[data.targetClass]
+        row.iconTarget:SetText(data.targetName and DisplayName(data.targetName, group) or "")
+        row.iconTarget:SetTextColor(tColor and tColor.r or 1, tColor and tColor.g or 1, tColor and tColor.b or 1)
+    end
     row.iconTime:SetText(ready and "" or FormatTime(data.remaining))
     if data.remaining < 10 then row.iconTime:SetTextColor(1, 0.35, 0.35)
     else row.iconTime:SetTextColor(1, 1, 1) end
@@ -703,15 +778,15 @@ local function LayoutRow(row, data, group, width, height)
         row._cdStart = nil
         row.icon:SetTexture(SpellIcon(data.spellID, data.isItem))
     end
-    if group.displayStyle == "icons" then return LayoutIcon(row, data) end
+    if group.displayStyle == "icons" then return LayoutIcon(row, data, group) end
 
     local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[data.class]
-    row.nameText:SetText(ShortName(data.name) or "Unknown")
+    row.nameText:SetText(DisplayName(data.name, group) or "Unknown")
     row.nameText:SetTextColor(color and color.r or 1, color and color.g or 1, color and color.b or 1)
     local spellName = SpellNameAndLink(data.spellID, data.isItem)
     local spellText = group.showSpellName == false and "" or spellName
     if group.targetDisplay == "inline" and data.targetName then
-        spellText = spellText .. (spellText ~= "" and " -> " or "") .. ShortName(data.targetName)
+        spellText = spellText .. (spellText ~= "" and " -> " or "") .. DisplayName(data.targetName, group)
     end
     row.spellText:SetText(spellText)
     row.timeText:SetText(FormatTime(data.remaining))
@@ -762,7 +837,7 @@ function RCD:CollectRows(group, rows)
         for spellID in pairs(group.enabledSpells or {}) do sampleID = spellID; break end
         sampleID = sampleID or 33206
         FillRow(rows, 1, UnitGUID("player"), UnitName("player"), class, nil, nil,
-            sampleID, 180, 73.4, UnitName("player"))
+            sampleID, 180, 73.4, UnitName("player"), class)
         FillRow(rows, 2, UnitGUID("player"), UnitName("player"), class, nil, nil,
             sampleID, 180, 0)
         for i = #rows, 3, -1 do rows[i] = nil end
@@ -774,7 +849,13 @@ function RCD:CollectRows(group, rows)
             for spellID, info in pairs(spells) do
                 if group.enabledSpells and group.enabledSpells[spellID] then
                     local remaining = math.max(0, (info.expires or 0) - now)
-                    if remaining > 0 then active = true end
+                    if remaining > 0 then
+                        active = true
+                    elseif info.targetName then
+                        -- The last target only matters while the spell is on
+                        -- cooldown; forget it once the cooldown is ready.
+                        info.targetName, info.targetClass = nil, nil
+                    end
                     if group.showReady or remaining > 0 then
                         count = count + 1
                         FillRow(rows, count, guid, member.name, member.class,
@@ -821,16 +902,26 @@ function RCD:RefreshGroup(id)
         local size = math.max(16, group.iconSize or 36)
         local gap = group.spacing or 4
         local perRow = math.max(1, math.floor((width + gap) / (size + gap)))
+        -- Reserve vertical room for labels placed above/below the icons so
+        -- they don't collide with the neighbouring grid line.
+        local padTop, padBottom = 0, 0
+        for _, which in ipairs({ "name", "target" }) do
+            local pos = IconTextPosition(group, which)
+            local labelH = RCD.IconLabelHeight(group, size, which)
+            if pos == "above" then padTop = padTop + labelH
+            elseif pos == "below" then padBottom = padBottom + labelH end
+        end
+        local pitch = size + gap + padTop + padBottom
         for i, data in ipairs(rows) do
             local row = frame.rows[i]
             LayoutRow(row, data, group, size, size)
             local col = (i - 1) % perRow
             local line = math.floor((i - 1) / perRow)
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", frame, "TOPLEFT", col * (size + gap), -(y + line * (size + gap)))
+            row:SetPoint("TOPLEFT", frame, "TOPLEFT", col * (size + gap), -(y + padTop + line * pitch))
         end
         if #rows > 0 then
-            y = y + math.ceil(#rows / perRow) * (size + gap) - gap + ROW_GAP
+            y = y + math.ceil(#rows / perRow) * pitch - gap + ROW_GAP
         end
     else
         local previous

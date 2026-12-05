@@ -7695,15 +7695,6 @@ end
 
 local _procState = { hooked = false, active = {} }
 
-local function GetFlipBookAnim(animGroup)
-    if not animGroup then return nil end
-    if animGroup.FlipAnim then return animGroup.FlipAnim end
-    for _, anim in pairs({animGroup:GetAnimations()}) do
-        if anim.SetFlipBookRows then return anim end
-    end
-    return nil
-end
-
 local function UpdateFlipbook(btn)
     local region = btn.SpellActivationAlert
     local fd = EFD(btn)
@@ -9662,90 +9653,6 @@ function EAB:OnFirstLogin()
     self:FinishSetup()
 end
 
--------------------------------------------------------------------------------
---  Edit Mode Icon Count Sync
---  When EUI's configured icon count for a bar exceeds Edit Mode's setting,
---  update the Edit Mode layout data via C_EditMode.SaveLayouts so Blizzard's
---  own code applies the higher count (untainted). This avoids writing
---  numButtonsShowable directly from addon code which causes taint.
--------------------------------------------------------------------------------
-local function SyncEditModeIconCounts()
-    if InCombatLockdown() then return end
-    if not C_EditMode or not C_EditMode.GetLayouts or not C_EditMode.SaveLayouts then return end
-
-    local ok, layoutInfo = pcall(C_EditMode.GetLayouts)
-    if not ok or type(layoutInfo) ~= "table" or type(layoutInfo.layouts) ~= "table" then return end
-
-    -- Build desired icon counts keyed by systemIndex (all bars are system 0).
-    -- MainMenuBar has no system; MainActionBar is system=0 systemIndex=1.
-    local desired = {}
-    for _, info in ipairs(BAR_CONFIG) do
-        if not info.isStance and not info.isPetBar then
-            local s = EAB.db and EAB.db.profile and EAB.db.profile.bars[info.key]
-            local euiCount = s and (s.overrideNumIcons or s.numIcons) or info.count
-            if not euiCount or euiCount < 1 then euiCount = info.count end
-            local blizzBar = _G[info.blizzFrame]
-            if blizzBar and blizzBar.system == 0 and blizzBar.systemIndex then
-                desired[blizzBar.systemIndex] = euiCount
-            end
-            if info.nativeMainBar and _G.MainActionBar then
-                local mab = _G.MainActionBar
-                if mab.system == 0 and mab.systemIndex then
-                    desired[mab.systemIndex] = euiCount
-                end
-            end
-        end
-    end
-
-    -- Setting 2 = NumIcons. GetSettingValue(bar, 2) returns the actual count
-    -- (6-12), so the raw layout value appears to be the actual count too.
-    local ICON_COUNT_SETTING = 2
-    local changed = false
-
-    -- HideBarArt setting: force to 1 (hidden) on all action bar layouts
-    local HIDE_BAR_ART_SETTING = Enum and Enum.EditModeActionBarSetting
-        and Enum.EditModeActionBarSetting.HideBarArt
-
-    -- Check ALL layouts so switching never reverts to fewer icons.
-    for _, layout in ipairs(layoutInfo.layouts) do
-        if type(layout.systems) == "table" then
-            for _, sysInfo in ipairs(layout.systems) do
-                if sysInfo.system == 0 and sysInfo.systemIndex and type(sysInfo.settings) == "table" then
-                    local want = desired[sysInfo.systemIndex]
-                    for _, s in ipairs(sysInfo.settings) do
-                        if want and s.setting == ICON_COUNT_SETTING and s.value < want then
-                            s.value = want
-                            changed = true
-                        end
-                        if HIDE_BAR_ART_SETTING and s.setting == HIDE_BAR_ART_SETTING and s.value ~= 1 then
-                            s.value = 1
-                            changed = true
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    if changed then
-        C_EditMode.SaveLayouts(layoutInfo)
-    end
-end
-
-function EAB:SyncEditModeIcons()
-    if InCombatLockdown() then
-        local f = ns.TakeShell()
-        f:RegisterEvent("PLAYER_REGEN_ENABLED")
-        f:SetScript("OnEvent", function(self)
-            self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-            self:SetScript("OnEvent", nil)
-            SyncEditModeIconCounts()
-        end)
-        return
-    end
-    SyncEditModeIconCounts()
-end
-
 -- The actual bar creation, positioning, and event registration.
 function EAB:FinishSetup()
     local function DoSetupSecure()
@@ -9869,7 +9776,6 @@ function EAB:FinishSetup()
                 C_Timer_After(1.5, EllesmereUI._applySavedPositions)
             end
             ApplyKeyDownCVar()
-            self:SyncEditModeIcons()
             self:HookProcGlow()
             self:ScanExistingProcs()
             -- Re-scan after a delay to catch procs that Blizzard populates late

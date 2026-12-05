@@ -7,16 +7,7 @@ local CDM_CATEGORY_UTILITY   = 2
 local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
+local HasTalent = ns.CDM_HasTalent
 
 -- Druid = class 11. Cooldowns = 111XXX, Buffs/Procs = 211XXX.
 
@@ -75,7 +66,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 26) -- Balance: Starfall
+            return HasTalent(48505) -- Balance: Starfall
         end,
         resolveSpellID = function()
             return 53201
@@ -93,7 +84,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 22) -- Balance: Force of Nature
+            return HasTalent(33831) -- Balance: Force of Nature
         end,
         resolveSpellID = function()
             return 33831
@@ -112,7 +103,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 24) -- Balance: Typhoon
+            return HasTalent(50516) -- Balance: Typhoon
         end,
         resolveSpellID = function()
             return 61384
@@ -130,7 +121,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 27) -- Feral: Berserk
+            return HasTalent(50334) -- Feral: Berserk
         end,
         resolveSpellID = function()
             return 50334
@@ -148,7 +139,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 4) -- Feral: Survival Instincts
+            return HasTalent(61336) -- Feral: Survival Instincts
         end,
         resolveSpellID = function()
             return 61336
@@ -176,7 +167,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 14) -- Resto: Swiftmend
+            return HasTalent(18562) -- Resto: Swiftmend
         end,
         resolveSpellID = function()
             return 18562
@@ -194,7 +185,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 12) -- Resto: Nature's Swiftness
+            return HasTalent(17116) -- Resto: Nature's Swiftness
         end,
         resolveSpellID = function()
             return 17116
@@ -213,7 +204,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 26) -- Resto: Wild Growth
+            return HasTalent(48438) -- Resto: Wild Growth
         end,
         resolveSpellID = function()
             return 53251
@@ -243,7 +234,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 6) -- Feral: Feral Charge
+            return HasTalent(49377) -- Feral: Feral Charge
         end,
         resolveSpellID = function()
             return 16979
@@ -261,7 +252,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 6) -- Feral: Feral Charge
+            return HasTalent(49377) -- Feral: Feral Charge
         end,
         resolveSpellID = function()
             return 49376
@@ -357,7 +348,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 23) -- Balance: Eclipse
+            return HasTalent(48516) -- Balance: Eclipse
         end,
         resolveSpellID = function()
             return 48517
@@ -378,7 +369,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 23) -- Balance: Eclipse
+            return HasTalent(48516) -- Balance: Eclipse
         end,
         resolveSpellID = function()
             return 48518
@@ -399,7 +390,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 3) -- Resto: Omen of Clarity
+            return HasTalent(16864) -- Resto: Omen of Clarity
         end,
         resolveSpellID = function()
             return 16870
@@ -462,7 +453,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 17) -- Balance: Moonkin Form
+            return HasTalent(24858) -- Balance: Moonkin Form
         end,
         resolveSpellID = function()
             return 24858
@@ -483,7 +474,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 21) -- Resto: Tree of Life
+            return HasTalent(33891) -- Resto: Tree of Life
         end,
         resolveSpellID = function()
             return 33891

@@ -48,17 +48,49 @@ local function FormatCooldownRemaining(remaining)
     return string.format("%.1f", remaining)
 end
 
+-- The emulated countdown text lives on a small holder frame BESIDE the
+-- cooldown (same parent, one level above), not on the cooldown itself. The
+-- 3.3.5 model has no SetDrawSwipe, so "no swipe" is done by fading the
+-- cooldown's own alpha; a FontString parented to the cooldown would fade with
+-- it. The holder mirrors the cooldown's shown state (OnShow/OnHide hooks) and
+-- its requested alpha (SetAlpha wrapper), and GetRegions() still returns the
+-- text so callers that style the countdown by walking regions keep working.
+local function SyncCooldownTextHolder(cooldown)
+    local holder = cooldown._euiCooldownTextHolder
+    if not holder then return end
+    local parent = cooldown:GetParent()
+    if parent and holder:GetParent() ~= parent then holder:SetParent(parent) end
+    local strata = cooldown:GetFrameStrata()
+    if strata and holder:GetFrameStrata() ~= strata then holder:SetFrameStrata(strata) end
+    local level = cooldown:GetFrameLevel() + 1
+    if holder:GetFrameLevel() ~= level then holder:SetFrameLevel(level) end
+    if cooldown:IsShown() then holder:Show() else holder:Hide() end
+end
+
 local function EnsureCooldownText(cooldown)
     if cooldown._euiCooldownText or not cooldown.CreateFontString then
         return cooldown._euiCooldownText
     end
-    local text = cooldown:CreateFontString(nil, "OVERLAY")
+    local holder = CreateFrame("Frame", nil, cooldown:GetParent() or cooldown)
+    holder:SetAllPoints(cooldown)
+    holder:EnableMouse(false)
+    holder:SetAlpha(cooldown._euiReqAlpha or 1)
+    cooldown._euiCooldownTextHolder = holder
+    local text = holder:CreateFontString(nil, "OVERLAY")
     text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
     text:SetPoint("CENTER", cooldown, "CENTER", 0, 0)
     text:SetJustifyH("CENTER")
     text:SetJustifyV("MIDDLE")
     text:Hide()
     cooldown._euiCooldownText = text
+    if cooldown.HookScript then
+        cooldown:HookScript("OnShow", SyncCooldownTextHolder)
+        cooldown:HookScript("OnHide", function(self)
+            local h = self._euiCooldownTextHolder
+            if h then h:Hide() end
+        end)
+    end
+    SyncCooldownTextHolder(cooldown)
     return text
 end
 
@@ -68,16 +100,18 @@ local function RefreshCooldownText(cooldown, now)
     local remaining = finish and (finish - now) or 0
     -- Match the modern widget's useful behavior: do not put countdown numbers
     -- over the global cooldown, and obey both the widget flag and Blizzard CVar.
-    if text and remaining > 1.5 and CooldownNumbersEnabled(cooldown) then
+    -- The GCD filter is on the cooldown's TOTAL length (set in SetCooldown), so
+    -- real cooldowns and buff durations count all the way down to zero instead
+    -- of losing their text for the final 1.5s.
+    if text and remaining > 0 and cooldown._euiCooldownTextEligible
+       and CooldownNumbersEnabled(cooldown) then
         text:SetText(FormatCooldownRemaining(remaining))
         text:Show()
         return true
     end
     if text then text:Hide() end
-    -- Once a timer reaches the GCD-sized range it will never show text again.
-    -- Drop it from the per-frame text driver instead of polling an invisible
-    -- FontString until the final fraction of the cooldown expires.
-    return remaining > 1.5
+    -- Expired or GCD-only: drop it from the per-frame text driver.
+    return remaining > 0 and cooldown._euiCooldownTextEligible == true
 end
 
 cooldownDoneDriver:SetScript("OnUpdate", function(self)
@@ -148,11 +182,14 @@ local function ApplyCooldownCompat(target)
                     if modRate <= 0 then modRate = 1 end
                     self._euiCooldownFinish = start + (duration / modRate)
                     local now = GetTime()
-                    -- A GCD is never eligible for countdown text. Avoid both
-                    -- creating a FontString for every action button on the
-                    -- first cast and scanning those hidden strings every frame.
-                    if self._euiCooldownFinish - now > 1.5 then
+                    -- A GCD (total length <= 1.5s) is never eligible for
+                    -- countdown text. Avoid both creating a FontString for every
+                    -- action button on the first cast and scanning those hidden
+                    -- strings every frame.
+                    self._euiCooldownTextEligible = (duration / modRate) > 1.5
+                    if self._euiCooldownTextEligible and self._euiCooldownFinish > now then
                         EnsureCooldownText(self)
+                        SyncCooldownTextHolder(self)
                         cooldownTextWatch[self] = self._euiCooldownFinish
                         RefreshCooldownText(self, now)
                         cooldownDoneDriver:Show()
@@ -269,6 +306,56 @@ local function ApplyCooldownCompat(target)
     if not target.GetDrawBling then target.GetDrawBling = function(self) return self._euiDrawBling == true end end
     if not target.SetDrawEdge then target.SetDrawEdge = function(self, draw) self._euiDrawEdge = draw and true or false end end
     if not target.GetDrawEdge then target.GetDrawEdge = function(self) return self._euiDrawEdge ~= false end end
+    -- SetDrawSwipe: the 3.3.5 swipe is a model with no draw toggle, so hide it
+    -- by fading the cooldown frame itself (the countdown text sits on its own
+    -- holder, see EnsureCooldownText). The native timer keeps running, so the
+    -- frame's own lifetime / auto-hide at expiry is unchanged. SetAlpha/GetAlpha
+    -- are wrapped to keep the caller's requested alpha separate from that.
+    -- _euiSuppressSwipe is a second, owner-private switch (CDM "Buff Duration
+    -- (No Swipe)") so generic SetDrawSwipe(true) calls cannot override it.
+    if not target.SetDrawSwipe and target.SetAlpha and not target._euiSwipeCompat then
+        target._euiSwipeCompat = true
+        local nativeSetAlpha = target.SetAlpha
+        local nativeGetAlpha = target.GetAlpha
+        local nativeGetRegions = target.GetRegions
+        local function ApplySwipeAlpha(self)
+            local a = self._euiReqAlpha or 1
+            local draw = self._euiDrawSwipe ~= false and not self._euiSuppressSwipe
+            nativeSetAlpha(self, draw and a or 0)
+            local holder = self._euiCooldownTextHolder
+            if holder then holder:SetAlpha(a) end
+        end
+        target._euiApplySwipeAlpha = ApplySwipeAlpha
+        target.SetAlpha = function(self, a)
+            self._euiReqAlpha = tonumber(a) or 1
+            ApplySwipeAlpha(self)
+        end
+        if nativeGetAlpha then
+            target.GetAlpha = function(self)
+                if self._euiReqAlpha then return self._euiReqAlpha end
+                return nativeGetAlpha(self)
+            end
+        end
+        if nativeGetRegions then
+            target.GetRegions = function(self)
+                local text = self._euiCooldownText
+                if text then return text, nativeGetRegions(self) end
+                return nativeGetRegions(self)
+            end
+        end
+        target.SetDrawSwipe = function(self, draw)
+            draw = draw and true or false
+            if self._euiDrawSwipe == draw then return end
+            self._euiDrawSwipe = draw
+            ApplySwipeAlpha(self)
+        end
+        target.SetSuppressSwipe = function(self, suppress)
+            suppress = suppress and true or nil
+            if self._euiSuppressSwipe == suppress then return end
+            self._euiSuppressSwipe = suppress
+            ApplySwipeAlpha(self)
+        end
+    end
     if not target.SetDrawSwipe then target.SetDrawSwipe = function(self, draw) self._euiDrawSwipe = draw and true or false end end
     if not target.GetDrawSwipe then target.GetDrawSwipe = function(self) return self._euiDrawSwipe ~= false end end
     if not target.SetHideCountdownNumbers then
@@ -281,7 +368,7 @@ local function ApplyCooldownCompat(target)
             if not hide then EnsureCooldownText(self) end
             if self._euiCooldownFinish and self._euiCooldownFinish > GetTime() then
                 local now = GetTime()
-                if self._euiCooldownFinish - now > 1.5 then
+                if self._euiCooldownTextEligible then
                     EnsureCooldownText(self)
                     cooldownTextWatch[self] = self._euiCooldownFinish
                     RefreshCooldownText(self, now)

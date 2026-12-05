@@ -13,32 +13,7 @@ local classIDs = {
     DEATHKNIGHT = 6, SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11,
 }
 
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
-
-local function HasLearnedTalentBySpellID(spellID)
-    local talentName = GetSpellInfo and GetSpellInfo(spellID)
-    if not talentName or not GetNumTalentTabs or not GetNumTalents or not GetTalentInfo then
-        return false
-    end
-    for tab = 1, GetNumTalentTabs() do
-        for index = 1, GetNumTalents(tab) do
-            local name, _, _, _, rank = GetTalentInfo(tab, index)
-            if name == talentName and (rank or 0) > 0 then
-                return true
-            end
-        end
-    end
-    return false
-end
+local HasLearnedTalentBySpellID = ns.CDM_HasTalent
 
 local nextID = {}
 local function Register(class, key, spellIDs, auraSpellID, iconSpellID, auraSpellIDs, anySourceDebuff, options)
@@ -75,7 +50,7 @@ local function Register(class, key, spellIDs, auraSpellID, iconSpellID, auraSpel
             requirements = function() return false end,
             resolveSpellID = function() return spellID end,
         }
-    elseif options and (options.alwaysKnown or options.talentTab or options.talentSpellID
+    elseif options and (options.alwaysKnown or options.talentSpellID
                         or options.faction) then
         definition.resolvers = {
             requirements = function()
@@ -85,10 +60,7 @@ local function Register(class, key, spellIDs, auraSpellID, iconSpellID, auraSpel
                     return UnitFactionGroup and UnitFactionGroup("player") == options.faction
                 end
                 if options.alwaysKnown then return true end
-                if options.talentSpellID then
-                    return HasLearnedTalentBySpellID(options.talentSpellID)
-                end
-                return HasLearnedTalent(options.talentTab, options.talentIndex)
+                return HasLearnedTalentBySpellID(options.talentSpellID)
             end,
             resolveSpellID = function()
                 return spellID
@@ -244,9 +216,9 @@ Register("ROGUE", "sap",         { 6770, 2070, 11297, 51724 })
 Register("ROGUE", "expose_armor", { 8647 }, nil, nil, MAJOR_ARMOR_AURAS, true)
 Register("ROGUE", "hemorrhage",  { 16511, 17347, 17348, 26864, 48660 })
 Register("ROGUE", "dismantle",   { 51722 })
-Register("ROGUE", "riposte",     { 14251 }, nil, nil, nil, false, { talentTab = 2, talentIndex = 8 })
+Register("ROGUE", "riposte",     { 14251 }, nil, nil, nil, false, { talentSpellID = 14251 })
 Register("ROGUE", "garrote_silence", { 703, 8631, 8632, 8633, 11289, 11290, 26839, 26884, 48675, 48676 }, 1330, 703)
-Register("ROGUE", "improved_kick_silence", { 18425 }, 18425, 1766, nil, false, { talentTab = 2, talentIndex = 10 })
+Register("ROGUE", "improved_kick_silence", { 18425 }, 18425, 1766, nil, false, { talentSpellID = 13754 })
 
 -- Poison applications are aura spell IDs rather than the item-creation spells
 -- found in the Rogue spellbook, so they are explicitly exposed for all Rogues.
@@ -261,7 +233,7 @@ Register("ROGUE", "mind_numbing_poison", { 5760 }, 5760, 5760, CAST_SPEED_AURAS,
 Register("ROGUE", "savage_combat", { 58413 }, 58683, 58413, PHYSICAL_VULNERABILITY_AURAS, true,
     { talentSpellID = 58413 })
 Register("ROGUE", "waylay", { 51693 }, 51693, 51693, nil, false,
-    { talentTab = 3, talentIndex = 23 })
+    { talentSpellID = 51692 })
 
 -- Priest
 Register("PRIEST", "shadow_word_pain", { 589, 594, 970, 992, 2767, 10892, 10893, 10894, 25367, 25368, 48124, 48125 })

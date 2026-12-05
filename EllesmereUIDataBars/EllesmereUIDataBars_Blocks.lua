@@ -2585,15 +2585,6 @@ local function TravelGetPrimaryCooldown()
     return TravelGetRemainingCooldown(travelPrimaryHearthId, false)
 end
 
-local function TravelResolveMythicId(idOrTable)
-    if type(idOrTable) == "table" then
-        for _, id in ipairs(idOrTable) do if IsPlayerSpell(id) then return id end end
-        return nil
-    end
-    if IsPlayerSpell(idOrTable) then return idOrTable end
-    return nil
-end
-
 
 ns.BlockFactories.travel = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }

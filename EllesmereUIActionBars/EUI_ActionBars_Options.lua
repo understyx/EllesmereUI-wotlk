@@ -8,7 +8,6 @@ local EAB = ns.EAB
 local VisibilityCompat = EAB and EAB.VisibilityCompat
 
 local function GetEABOptOutline() return EllesmereUI.GetFontOutlineFlag and EllesmereUI.GetFontOutlineFlag() or "" end
-local function GetEABOptUseShadow() return EllesmereUI.GetFontUseShadow and EllesmereUI.GetFontUseShadow() or true end
 
 -------------------------------------------------------------------------------
 --  Section / page names  (edit here to rename everywhere)
@@ -216,10 +215,6 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Hide overlay when the panel is closed
     EllesmereUI:RegisterOnHide(HideEditOverlay)
-
-    -- Sync Edit Mode icon counts when the settings panel closes
-    -- (user may have changed numIcons for a bar)
-    EllesmereUI:RegisterOnHide(function() EAB:SyncEditModeIcons() end)
 
     ---------------------------------------------------------------------------
     --  Live Preview System
@@ -1608,10 +1603,6 @@ initFrame:SetScript("OnEvent", function(self)
         local function SVal(key, default)
             local v = SB()[key]
             return v ~= nil and v or default
-        end
-        -- Apply to single bar
-        local function SApplyAll(applyFn)
-            applyFn(SelectedKey())
         end
         -- Set a color table
         local function SSetColor(key, r, g, b, a, applyFn)

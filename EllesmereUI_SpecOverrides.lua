@@ -4298,18 +4298,6 @@ local function SampleAttribution()
     end
 end
 
-local function EntryForSlot(module, element, page, section, slotLabel)
-    for _, entry in ipairs(GetStore() or {}) do
-        if entry.slotLabel == slotLabel and entry.module == module
-           and (entry.element or "") == (element or "")
-           and (entry.page or "") == (page or "")
-           and (entry.section or "") == (section or "") then
-            return entry
-        end
-    end
-    return nil
-end
-
 local function AutoCapture(changes)
     -- Hidden search prebuild: selector setters and lazy page seeding write
     -- db.profile from a pass the user never sees -- never capture them.

@@ -78,13 +78,6 @@ local function SkinTabs(prefix, count, owner)
 	UpdateOwnerTabs(owner)
 end
 
-local function SkinHighlights(prefix, count)
-	for i = 1, (count or 0) do
-		local button = _G[prefix .. i]
-		if button then WSkin:HandleButtonHighlight(button) end
-	end
-end
-
 local function SkinItem(button, icon)
 	button = Object(button)
 	icon = Object(icon)
@@ -200,7 +193,8 @@ local function SkinMacro()
 end
 
 -------------------------------------------------------------------------------
--- Trainers and profession crafting
+-- Trainers (profession crafting is a standalone window:
+-- EllesmereUIBlizzardSkin_Professions.lua)
 -------------------------------------------------------------------------------
 local function SkinTrainer()
 	if not WSkin:IsSkinEnabled("trainer") or not _G.ClassTrainerFrame then return end
@@ -218,36 +212,6 @@ local function SkinTrainer()
 	Buttons({ "ClassTrainerCancelButton" })
 	Buttons({ "ClassTrainerTrainButton" }, true)
 	SkinItem("ClassTrainerSkillIcon")
-end
-
-local function SkinTradeSkill()
-	if not WSkin:IsSkinEnabled("professions") or not _G.TradeSkillFrame then return end
-	SkinWindow("TradeSkillFrame", "TradeSkillFrameCloseButton")
-	Each({
-		"TradeSkillRankFrame", "TradeSkillExpandButtonFrame", "TradeSkillListScrollFrame",
-		"TradeSkillDetailScrollFrame", "TradeSkillDetailScrollChildFrame",
-	}, WSkin.StripTextures)
-	if _G.TradeSkillRankFrame then
-		WSkin:CreateBackdrop(_G.TradeSkillRankFrame, "Default")
-		StyleInput(_G.TradeSkillRankFrame)
-		_G.TradeSkillRankFrame:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-		_G.TradeSkillRankFrame:SetStatusBarColor(WSkin:GetRetailAccent())
-	end
-	CheckBox("TradeSkillFrameAvailableFilterCheckButton")
-	EditBoxes({ "TradeSkillFrameEditBox", "TradeSkillInputBox" })
-	DropDown("TradeSkillInvSlotDropDown", 140)
-	DropDown("TradeSkillSubClassDropDown", 140)
-	WSkin:HandleCollapseExpandButton(_G.TradeSkillCollapseAllButton, "+")
-	for i = 1, (_G.TRADE_SKILLS_DISPLAYED or 8) do
-		WSkin:HandleCollapseExpandButton(_G["TradeSkillSkill" .. i], "+", nil, nil, 1)
-	end
-	ScrollBars({ "TradeSkillListScrollFrameScrollBar", "TradeSkillDetailScrollFrameScrollBar" })
-	SkinItem("TradeSkillSkillIcon")
-	for i = 1, (_G.MAX_TRADE_SKILL_REAGENTS or 8) do SkinItem("TradeSkillReagent" .. i) end
-	WSkin:HandleNextPrevButton(_G.TradeSkillDecrementButton, "left")
-	WSkin:HandleNextPrevButton(_G.TradeSkillIncrementButton, "right")
-	Buttons({ "TradeSkillCancelButton", "TradeSkillCreateAllButton" })
-	Buttons({ "TradeSkillCreateButton" }, true)
 end
 
 -------------------------------------------------------------------------------
@@ -436,6 +400,5 @@ WSkin:AddCallback("Skin_GuildUtility", SkinGuildUtilityWindows, "guild")
 
 WSkin:AddCallbackForAddon("Blizzard_MacroUI", "Skin_Macro", SkinMacro, "macros")
 WSkin:AddCallbackForAddon("Blizzard_TrainerUI", "Skin_Trainer", SkinTrainer, "trainer")
-WSkin:AddCallbackForAddon("Blizzard_TradeSkillUI", "Skin_TradeSkill", SkinTradeSkill, "misc")
 WSkin:AddCallbackForAddon("Blizzard_Calendar", "Skin_Calendar", SkinCalendar, "calendar")
 WSkin:AddCallbackForAddon("Blizzard_RaidUI", "Skin_Raid", SkinRaid, "misc")

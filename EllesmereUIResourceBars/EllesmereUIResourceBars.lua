@@ -187,9 +187,6 @@ end
 local function GetRBOutline()
     return (EllesmereUI and EllesmereUI.GetFontOutlineFlag and EllesmereUI.GetFontOutlineFlag("resourceBars")) or ""
 end
-local function GetRBUseShadow()
-    return not EllesmereUI or not EllesmereUI.GetFontUseShadow or EllesmereUI.GetFontUseShadow("resourceBars")
-end
 local function SetRBFont(fs, font, size)
     if not (fs and fs.SetFont) then return end
     local f = GetRBOutline()
@@ -1450,12 +1447,6 @@ local function GetAccent()
     local eg = EllesmereUI and EllesmereUI.ELLESMERE_GREEN
     if eg then return eg.r, eg.g, eg.b end
     return 12/255, 210/255, 157/255
-end
-
-local function FormatNumber(n)
-    if n >= 1e6 then return format("%.1fM", n / 1e6) end
-    if n >= 1e3 then return format("%.1fK", n / 1e3) end
-    return tostring(floor(n))
 end
 
 local function IsVerticalOrientation(ori)

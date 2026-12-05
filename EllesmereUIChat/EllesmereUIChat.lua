@@ -314,21 +314,6 @@ local function GetTabAreaHeight()
     return GetTabHeight() + GetTabPadding()
 end
 
--- Batch cursor check: reads cursor position once, tests a frame using
--- pre-fetched raw cursor coords. Avoids repeated GetCursorPosition calls.
-local _rawCX, _rawCY = 0, 0
-local function RefreshCursorPos()
-    _rawCX, _rawCY = GetCursorPosition()
-end
-local function IsCursorOverCached(frame)
-    if not frame or not frame:IsVisible() then return false end
-    local ok, left, bottom, width, height = pcall(frame.GetRect, frame)
-    if not ok or not left then return false end
-    local scale = frame:GetEffectiveScale()
-    local cx, cy = _rawCX / scale, _rawCY / scale
-    return cx >= left and cx <= left + width and cy >= bottom and cy <= bottom + height
-end
-
 local BG_R, BG_G, BG_B, BG_A = 0.03, 0.045, 0.05, 0.70
 
 local EDIT_BG_R, EDIT_BG_G, EDIT_BG_B = 0.05, 0.065, 0.08
@@ -3928,14 +3913,6 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
-        local function OnChatEnter(cf)
-            _hoverCount = _hoverCount + 1
-            UpdateHoverState()
-        end
-        local function OnChatLeave(cf)
-            _hoverCount = max(0, _hoverCount - 1)
-            UpdateHoverState()
-        end
 
         -- Single invisible overlay covering tabs + bg + sidebar.
         -- EnableMouseMotion detects hover without blocking clicks.

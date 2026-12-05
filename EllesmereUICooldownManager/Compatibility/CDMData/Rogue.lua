@@ -7,21 +7,12 @@ local CDM_CATEGORY_UTILITY   = 2
 local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
+local HasTalent = ns.CDM_HasTalent
 
 -- Rogue = class 04. Cooldowns = 104XXX, Buffs/Procs = 204XXX.
--- Talent indices are the stable GetTalentInfo(tab, index) positions from the
--- 3.3.5a (12340) Rogue trees. Aura-only proc IDs are resolved through the
--- owning talent because proc auras themselves are not spellbook entries.
+-- Talents are matched by name through ns.CDM_HasTalent. Aura-only proc IDs
+-- are resolved through the owning talent's spell ID because proc auras
+-- themselves are not spellbook entries.
 
 local AURA_TAGS = {
     ["rogue.evasion"] = { defensive = true },
@@ -48,7 +39,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 20) -- Combat: Adrenaline Rush
+            return HasTalent(13750) -- Combat: Adrenaline Rush
         end,
         resolveSpellID = function()
             return 13750
@@ -66,7 +57,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 28) -- Combat: Killing Spree
+            return HasTalent(51690) -- Combat: Killing Spree
         end,
         resolveSpellID = function()
             return 51690
@@ -84,7 +75,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 28) -- Subtlety: Shadow Dance
+            return HasTalent(51713) -- Subtlety: Shadow Dance
         end,
         resolveSpellID = function()
             return 51713
@@ -102,7 +93,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 13) -- Assassination: Cold Blood
+            return HasTalent(14177) -- Assassination: Cold Blood
         end,
         resolveSpellID = function()
             return 14177
@@ -120,7 +111,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 14) -- Subtlety: Preparation
+            return HasTalent(14185) -- Subtlety: Preparation
         end,
         resolveSpellID = function()
             return 14185
@@ -138,7 +129,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 27) -- Assassination: Hunger for Blood
+            return HasTalent(51662) -- Assassination: Hunger for Blood
         end,
         resolveSpellID = function()
             return 51662
@@ -230,7 +221,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 25) -- Subtlety: Shadowstep
+            return HasTalent(36554) -- Subtlety: Shadowstep
         end,
         resolveSpellID = function()
             return 36554
@@ -268,7 +259,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 15) -- Combat: Blade Flurry
+            return HasTalent(13877) -- Combat: Blade Flurry
         end,
         resolveSpellID = function()
             return 13877
@@ -286,7 +277,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 8) -- Subtlety: Ghostly Strike
+            return HasTalent(14278) -- Subtlety: Ghostly Strike
         end,
         resolveSpellID = function()
             return 14278
@@ -304,7 +295,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 8) -- Combat: Riposte
+            return HasTalent(14251) -- Combat: Riposte
         end,
         resolveSpellID = function()
             return 14251
@@ -322,7 +313,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 20) -- Subtlety: Premeditation
+            return HasTalent(14183) -- Subtlety: Premeditation
         end,
         resolveSpellID = function()
             return 14183
@@ -386,7 +377,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 15) -- Combat: Blade Flurry
+            return HasTalent(13877) -- Combat: Blade Flurry
         end,
         resolveSpellID = function()
             return 13877
@@ -435,7 +426,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 20) -- Combat: Adrenaline Rush
+            return HasTalent(13750) -- Combat: Adrenaline Rush
         end,
         resolveSpellID = function()
             return 13750
@@ -456,7 +447,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 13) -- Assassination: Cold Blood
+            return HasTalent(14177) -- Assassination: Cold Blood
         end,
         resolveSpellID = function()
             return 14177
@@ -477,7 +468,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 27) -- Assassination: Hunger for Blood
+            return HasTalent(51662) -- Assassination: Hunger for Blood
         end,
         resolveSpellID = function()
             return 51662
@@ -498,7 +489,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 28) -- Combat: Killing Spree
+            return HasTalent(51690) -- Combat: Killing Spree
         end,
         resolveSpellID = function()
             return 51690
@@ -519,7 +510,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 28) -- Subtlety: Shadow Dance
+            return HasTalent(51713) -- Subtlety: Shadow Dance
         end,
         resolveSpellID = function()
             return 51713
@@ -540,7 +531,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 19) -- Assassination: Overkill
+            return HasTalent(58426) -- Assassination: Overkill
         end,
         resolveSpellID = function()
             return 58427
@@ -561,7 +552,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 17) -- Subtlety: Master of Subtlety
+            return HasTalent(31221) -- Subtlety: Master of Subtlety
         end,
         resolveSpellID = function()
             return 31665
@@ -583,7 +574,7 @@ Register({
     internalCooldown = 60,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 21) -- Subtlety: Cheat Death
+            return HasTalent(31228) -- Subtlety: Cheat Death
         end,
         resolveSpellID = function()
             return 45182
@@ -604,7 +595,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 8) -- Subtlety: Ghostly Strike
+            return HasTalent(14278) -- Subtlety: Ghostly Strike
         end,
         resolveSpellID = function()
             return 14278
@@ -626,7 +617,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 2) -- Assassination: Remorseless Attacks
+            return HasTalent(14144) -- Assassination: Remorseless Attacks
         end,
         resolveSpellID = function()
             return 14149
@@ -647,7 +638,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 25) -- Assassination: Turn the Tables
+            return HasTalent(51627) -- Assassination: Turn the Tables
         end,
         resolveSpellID = function()
             return 52910

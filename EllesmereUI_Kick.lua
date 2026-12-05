@@ -50,29 +50,6 @@ end
 EllesmereUI.RefreshKickAbility = RefreshKickAbility
 EllesmereUI.ComputeCastBarTint = ComputeCastBarTint
 
--- Secure unit context menu (12.0.7+).
--- 12.0.7 gates SecureUnitButton_OnClick: a "menu"/"togglemenu" action is silently
--- dropped unless C_ClickBindings has a binding for that button (the default
--- RightButton -> OpenContextMenu interaction is missing for many users / wiped by
--- click-cast setups). Re-opening the menu from insecure Lua instead TAINTS it, so
--- its protected items (Set Focus -> FocusUnit, Follow, etc.) throw
--- ADDON_ACTION_FORBIDDEN. The only way the protected items work is a SECURE open.
---
--- Fix: route right-click through the UN-gated "click" secure action to a hidden
--- child SecureActionButton, whose own SecureActionButton_OnClick (NOT gated -- only
--- SecureUnitButton_OnClick is) runs "togglemenu" securely. "useparent-unit" makes
--- the proxy resolve the unit from the parent unit button, so it works for static
--- frames AND header-managed (party/raid) frames whose unit changes. Call
--- AttachSecureUnitMenu(frame) on any unit button that needs a right-click menu
--- instead of setting *type2 = "togglemenu".
-local menuProxies = setmetatable({}, { __mode = "k" })
--- This workaround is only needed by Retail's 12.0.7+ click-binding gate.
--- Older clients (including Wrath 3.3.5) implement `togglemenu` on the
--- SecureUnitButton itself and cannot reliably execute it through a separate
--- SecureActionButton proxy.
-EllesmereUI.USE_SECURE_UNIT_MENU_PROXY =
-    (select(4, GetBuildInfo()) or 0) >= 120007
-
 -- Wrath's SecureUnitButtonTemplate handles action type "menu" by calling the
 -- frame's `menu(frame, unit)` function. Retail replaced that path with the
 -- built-in "togglemenu" action. oUF supplies its own callback for frames it
@@ -138,86 +115,17 @@ function EllesmereUI.AttachLegacyUnitMenu(frame)
     if not frame.menu then frame.menu = ToggleLegacyUnitMenu end
     return "menu"
 end
--- 12.1: proxies are GLOBALLY NAMED so bindings can reach them via "/click
--- <name>" (macro transport). 12.1 broke the "click" secure action outright
--- (a typo: SecureTemplates.lua:564 calls HasAnyForbiddenAspects on the
--- mouse-button STRING instead of the delegate); /click hits
--- SecureActionButton_OnClick directly and is unaffected. On 12.0 the click
--- transport works and proxies stay anonymous.
--- Create (once) and return the hidden SecureActionButton proxy for a unit button.
--- Use this when wiring a SPECIFIC click/key binding to the menu -- it does NOT
--- touch the frame's own type attributes (so it won't clobber other bindings).
-function EllesmereUI.GetSecureMenuProxy(frame)
-    if not frame then return end
-    local proxy = menuProxies[frame]
-    if not proxy then
-        proxy = EllesmereUI.SafeCreateFrame("Button", nil, frame, "SecureActionButtonTemplate")
-        proxy:SetSize(1, 1)
-        proxy:SetAlpha(0)
-        proxy:EnableMouse(false)          -- never catches real mouse; only the secure click delegate reaches it
-        proxy:RegisterForClicks("AnyUp")
-        proxy:SetAttribute("type", "togglemenu")
-        -- The secure resolver looks up type by BUTTON SUFFIX (RightButton -> type2);
-        -- the bare "type" may not fall back, so set every button explicitly.
-        for i = 1, 5 do proxy:SetAttribute("type" .. i, "togglemenu") end
-        proxy:SetAttribute("useparent-unit", true)
-        -- Act on mouse-up regardless of the "cast on key down" CVar. Without this,
-        -- SecureActionButton_OnClick's clickAction gate skips the menu action on the
-        -- up-click when ActionButtonUseKeyDown is on (the delegate fires an up).
-        proxy:SetAttribute("useOnKeyDown", false)
-        menuProxies[frame] = proxy
-    end
-    return proxy
-end
-
--- Same idea as GetSecureMenuProxy but for the "target" action. 12.0.7 gates a
--- raw "target" on unit buttons unless the button has a default ClickBindings
--- Interaction binding -- only plain unmodified left-click has one, so every other
--- target binding (other buttons, modifiers, keybinds) resolves to None and is
--- dropped. Routing those through this ungated SecureActionButton proxy restores
--- them. Used only for non-left-click target bindings (see ClickCast).
-local targetProxies = setmetatable({}, { __mode = "k" })
-function EllesmereUI.GetSecureTargetProxy(frame)
-    if not frame then return end
-    local proxy = targetProxies[frame]
-    if not proxy then
-        proxy = EllesmereUI.SafeCreateFrame("Button", nil, frame, "SecureActionButtonTemplate")
-        proxy:SetSize(1, 1)
-        proxy:SetAlpha(0)
-        proxy:EnableMouse(false)          -- never catches real mouse; only the secure click delegate reaches it
-        proxy:RegisterForClicks("AnyUp")
-        proxy:SetAttribute("type", "target")
-        -- type looked up by button SUFFIX (RightButton -> type2); set every button.
-        for i = 1, 5 do proxy:SetAttribute("type" .. i, "target") end
-        proxy:SetAttribute("useparent-unit", true)
-        -- Act on the up-click regardless of the "cast on key down" CVar (same
-        -- clickAction gate that bit the menu proxy).
-        proxy:SetAttribute("useOnKeyDown", false)
-        targetProxies[frame] = proxy
-    end
-    return proxy
-end
-
--- Route a unit button's default RIGHT-CLICK to the secure menu proxy via the
--- ungated "click" action. Clears any specific type2 so the wildcard governs.
+-- Give a unit button the native Wrath right-click context menu.
 function EllesmereUI.AttachSecureUnitMenu(frame)
     if not frame then return end
-    if not EllesmereUI.USE_SECURE_UNIT_MENU_PROXY then
-        -- Wrath's canonical SecureUnitButton setup uses the "menu" action and
-        -- invokes frame.menu(frame, unit). Keep the wildcard too so modifier
-        -- fallbacks retain the native context menu.
-        EllesmereUI.AttachLegacyUnitMenu(frame)
-        frame:SetAttribute("type2", "menu")
-        frame:SetAttribute("*type2", "menu")
-        frame:SetAttribute("*clickbutton2", nil)
-        frame:SetAttribute("*macrotext2", nil)
-        return
-    end
-    local proxy = EllesmereUI.GetSecureMenuProxy(frame)
-    frame:SetAttribute("type2", nil)
-    frame:SetAttribute("*type2", "click")
-    frame:SetAttribute("*clickbutton2", proxy)
-    return proxy
+    -- Wrath's canonical SecureUnitButton setup uses the "menu" action and
+    -- invokes frame.menu(frame, unit). Keep the wildcard too so modifier
+    -- fallbacks retain the native context menu.
+    EllesmereUI.AttachLegacyUnitMenu(frame)
+    frame:SetAttribute("type2", "menu")
+    frame:SetAttribute("*type2", "menu")
+    frame:SetAttribute("*clickbutton2", nil)
+    frame:SetAttribute("*macrotext2", nil)
 end
 
 local kickFrame = EllesmereUI.SafeCreateFrame("Frame")

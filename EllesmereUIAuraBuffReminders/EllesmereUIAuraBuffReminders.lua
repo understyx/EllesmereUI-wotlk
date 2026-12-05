@@ -995,13 +995,6 @@ end
 EABR.WE_BY_ID = {}
 for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do EABR.WE_BY_ID[we.itemID] = we end
 
--- No Augment Runes in WotLK
-local RUNE_BUFF_IDS = {}
-
--- No Inky Black Potion in WotLK
-local INKY_BLACK_ITEM = nil
-local INKY_BLACK_BUFF = nil
-
 -------------------------------------------------------------------------------
 --  Helpers: Well Fed / Flask buff detection
 -------------------------------------------------------------------------------
@@ -1072,26 +1065,6 @@ local function PlayerHasFlaskBuff()
         _AC.ensureNames()
         for aName in pairs(_AC.byName) do
             if FLASK_NAME_SET[aName] then return true end
-        end
-    end
-    return false
-end
-
-local function PlayerHasInkyBlackness()
-    -- Aura API is restricted in PvP and M+ keystones; suppress since the buff
-    -- can't be read there and the player can't act on it mid-key (mirrors flask/food).
-    if InPvPInstance() then return true end
-    for i = 1, AURA_SCAN_LIMIT do
-        local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
-        if not aura then break end
-        local sid = aura.spellId
-        local ic = aura.icon
-        if (sid and sid == INKY_BLACK_BUFF)
-        or (ic and ic == 136122) then
-            if IsUnderDuration(aura.duration, aura.expirationTime) then
-                return false
-            end
-            return true
         end
     end
     return false

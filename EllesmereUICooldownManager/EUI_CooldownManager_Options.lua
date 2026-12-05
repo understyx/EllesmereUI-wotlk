@@ -137,46 +137,6 @@ initFrame:SetScript("OnEvent", function(self)
         return ROW_H
     end
 
-    local function MakeTextInput(tyuent, label, yOffset, getValue, setValue)
-        local ROW_H = 50
-        local frame = EllesmereUI.SafeCreateFrame("Frame", nil, parent)
-        frame:SetSize(parent:GetWidth(), ROW_H)
-        frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, yOffset)
-
-        local lbl = frame:CreateFontString(nil, "OVERLAY")
-        lbl:SetFont(FONT_PATH, 12, GetCDMOptOutline())
-        lbl:SetTextColor(0.7, 0.7, 0.7, 1)
-        lbl:SetPoint("TOPLEFT", 20, -6)
-        lbl:SetText(label)
-
-        local box = EllesmereUI.SafeCreateFrame("EditBox", nil, frame)
-        box:SetSize(parent:GetWidth() - 44, 22)
-        box:SetPoint("TOPLEFT", 22, -22)
-        box:SetFont(FONT_PATH, 12, GetCDMOptOutline())
-        box:SetTextColor(1, 1, 1, 1)
-        box:SetAutoFocus(false)
-        box:SetMaxLetters(200)
-
-        local bg = box:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetTexture(0.12, 0.12, 0.12, 0.8)
-
-        box:SetText(getValue() or "")
-        box:SetScript("OnEnterPressed", function(self)
-            setValue(self:GetText())
-            self:ClearFocus()
-        end)
-        box:SetScript("OnEscapePressed", function(self)
-            self:SetText(getValue() or "")
-            self:ClearFocus()
-        end)
-        box:SetScript("OnEditFocusLost", function(self)
-            setValue(self:GetText())
-        end)
-
-        return frame, ROW_H
-    end
-
     ---------------------------------------------------------------------------
     --  Buff spell list from viewer pool
     ---------------------------------------------------------------------------
@@ -334,14 +294,6 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     ---------------------------------------------------------------------------
-    -- Get the icon texture from a real Blizzard action button
-    local function GetActionButtonIcon(barIdx, slot)
-        local btn = GetMappedActionButton(barIdx, slot)
-        if not btn then return nil end
-        local icon = btn.icon or btn.Icon
-        if icon and icon.GetTexture then return icon:GetTexture() end
-        return nil
-    end
 
     -- Check if a specific bar target uses a custom shape (not "none"/"cropped").
     -- barIdx can be a number 1-6 (action bar) or a string (CDM bar key).
@@ -9568,10 +9520,10 @@ initFrame:SetScript("OnEvent", function(self)
                         { val = true, label = "Reverse Swipe" },
                     }
                     -- Cooldown Swipe (cd/utility spells + presets): a 3-way single-select
-                    -- over two independent keys -- reverseSwipe and hideCDSwipe. "Off"
-                    -- clears both; the getVal/setVal below map the selection to the keys.
+                    -- over two independent keys -- reverseSwipe and hideCDSwipe. "Normal
+                    -- Swipe" clears both; the getVal/setVal below map the selection to the keys.
                     local CD_SWIPE_ITEMS = {
-                        { val = nil,       label = "Off" },
+                        { val = nil,       label = "Normal Swipe" },
                         { val = "reverse", label = "Reverse Swipe" },
                         { val = "hide",    label = "Hide CD Swipe" },
                     }
@@ -11105,12 +11057,15 @@ initFrame:SetScript("OnEvent", function(self)
                                     { type="colorpicker", label="Color",
                                       get=function() return ss.cooldownTextR or (cdmBd and cdmBd.cooldownTextR) or 1, ss.cooldownTextG or (cdmBd and cdmBd.cooldownTextG) or 1, ss.cooldownTextB or (cdmBd and cdmBd.cooldownTextB) or 1 end,
                                       set=function(r, g, b) EnsureSS(); ss.cooldownTextR = r; ss.cooldownTextG = g; ss.cooldownTextB = b; if ns.RefreshCDMIconAppearance then ns.RefreshCDMIconAppearance(barKey) end if row._updateLabel then row._updateLabel() end end },
-                                    -- Text color while the spell's own buff is on you
-                                    -- (per-spell "Buff Duration"); the Color above is
-                                    -- the cooling-down color.
+                                    -- Text color while the icon shows a buff/aura
+                                    -- duration (aura icons, per-spell "Buff Duration");
+                                    -- the Color above is the cooling-down color.
                                     { type="colorpicker", label="Color (Buff On You)",
-                                      disabled=function() return not ss.trackBuffDuration end,
-                                      get=function() return ss.activeTextR or ns.CDM_ACTIVE_TEXT_R, ss.activeTextG or ns.CDM_ACTIVE_TEXT_G, ss.activeTextB or ns.CDM_ACTIVE_TEXT_B end,
+                                      get=function()
+                                          local r, g, b = ns.ResolveCdmBuffTextColor(cdmBd, ss)
+                                          if r then return r, g, b end
+                                          return ns.CDM_ACTIVE_TEXT_R, ns.CDM_ACTIVE_TEXT_G, ns.CDM_ACTIVE_TEXT_B
+                                      end,
                                       set=function(r, g, b) EnsureSS(); ss.activeTextR = r; ss.activeTextG = g; ss.activeTextB = b; if ns.RefreshCDMIconAppearance then ns.RefreshCDMIconAppearance(barKey) end if row._updateLabel then row._updateLabel() end end },
                                     { type="dropdown", label="Position",
                                       values=durationPositionValues, order=durationPositionOrder,
@@ -12123,14 +12078,21 @@ initFrame:SetScript("OnEvent", function(self)
                     -- for an icon that only appears once used.
                     if not isCustomInjected and not isHostedAura and not isBuffBar
                        and type(spellID) == "number" and spellID > 0 then
+                        -- While the buff is on you the icon counts as "active":
+                        -- Active State Glow / Border apply during the buff window.
                         local BUFFDUR_ITEMS = {
                             { val = nil,  label = "None" },
                             { val = true, label = "Show Buff Duration (On You)" },
+                            { val = "noswipe", label = "Show Buff Duration (No Swipe)" },
                         }
                         MakeSubnavRow("Buff Duration", BUFFDUR_ITEMS,
-                            function() return ss.trackBuffDuration and true or nil end,
+                            function()
+                                if not ss.trackBuffDuration then return nil end
+                                return ss.buffDurNoSwipe and "noswipe" or true
+                            end,
                             function(v)
-                                EnsureSS(); SetOwn("trackBuffDuration", v or nil)
+                                EnsureSS(); SetOwn("trackBuffDuration", v and true or nil)
+                                SetOwn("buffDurNoSwipe", (v == "noswipe") or nil)
                                 if ns.SyncCooldownAuraTracking then ns.SyncCooldownAuraTracking() end
                             end,
                             function() return not ss.trackBuffDuration end,
@@ -16897,15 +16859,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if not b.isGhostBar and b.key ~= "focuskick" then fn(b) end
             end
         end
-        -- Extras: exclude ghost + buffs + custom_buff + focuskick
-        local function ForEachExtrasSyncBar(fn)
-            local pp = DB(); if not pp or not ns.GetActiveCDMConfig(true) then return end
-            for _, b in ipairs(ns.GetActiveCDMConfig(true).bars) do
-                if not b.isGhostBar and b.barType ~= "buffs" and b.key ~= "buffs"
-                   and b.barType ~= "debuffs" and b.key ~= "debuffs"
-                   and b.barType ~= "custom_buff" and b.key ~= "focuskick" then fn(b) end
-            end
-        end
 
         if not isFocusKick then
         _, h = W:SectionHeader(parent, "BAR LAYOUT", y);  y = y - h
@@ -18846,6 +18799,32 @@ initFrame:SetScript("OnEvent", function(self)
                       set=function(v)
                           BD().showCooldownText = v
                           ns.RefreshCDMIconAppearance(BD().key); Refresh(); EllesmereUI:RefreshPage()
+                      end },
+                    -- Separate countdown color while the icon shows a buff /
+                    -- aura duration. Off = the swatch color is used for both.
+                    { type="toggle", label="Separate Buff Color",
+                      get=function() return BD().buffTextR ~= nil end,
+                      set=function(v)
+                          local bd = BD()
+                          if v then
+                              bd.buffTextR = ns.CDM_ACTIVE_TEXT_R
+                              bd.buffTextG = ns.CDM_ACTIVE_TEXT_G
+                              bd.buffTextB = ns.CDM_ACTIVE_TEXT_B
+                          else
+                              bd.buffTextR, bd.buffTextG, bd.buffTextB = nil, nil, nil
+                          end
+                          ns.RefreshCDMIconAppearance(bd.key); Refresh(); UpdateCDMPreview(); EllesmereUI:RefreshPage()
+                      end },
+                    { type="colorpicker", label="Buff Duration Color",
+                      disabled=function() return BD().buffTextR == nil end,
+                      get=function()
+                          local bd = BD()
+                          return bd.buffTextR or ns.CDM_ACTIVE_TEXT_R, bd.buffTextG or ns.CDM_ACTIVE_TEXT_G, bd.buffTextB or ns.CDM_ACTIVE_TEXT_B
+                      end,
+                      set=function(r, g, b)
+                          local bd = BD()
+                          bd.buffTextR, bd.buffTextG, bd.buffTextB = r, g, b
+                          ns.RefreshCDMIconAppearance(bd.key); Refresh(); UpdateCDMPreview()
                       end },
                     { type="dropdown", label="Position",
                       values=durationPositionValues, order=durationPositionOrder,

@@ -2040,37 +2040,9 @@ local eabSlotOffsets = { 0, 48, 60, 36, 24, 12 }
 
 local actionButtonCache = {}
 
-local function GetActionButton(bar, i)
-    bar = bar or 1
-    local cacheKey = bar * 100 + i
-    if actionButtonCache[cacheKey] then return actionButtonCache[cacheKey] end
-    -- Try EABButton first (EllesmereUIActionBars creates these when Blizzard
-    -- buttons are unavailable, e.g. when another addon hides ActionButton1-12)
-    local eabSlot = (eabSlotOffsets[bar] or 0) + i
-    local btn = _G["EABButton" .. eabSlot]
-    -- Fall back to standard Blizzard button names
-    if not btn then
-        local prefix = blizzBarNames[bar]
-        btn = prefix and _G[prefix .. i]
-    end
-    if btn then actionButtonCache[cacheKey] = btn end
-    return btn
-end
-
 -------------------------------------------------------------------------------
 --  CDM Slot Helpers
 -------------------------------------------------------------------------------
-local function FindCooldown(frame)
-    if not frame then return end
-    local cd = frame.cooldown or frame.Cooldown
-    if cd then return cd end
-    for i = 1, frame:GetNumChildren() do
-        local child = select(i, frame:GetChildren())
-        if child and child.GetObjectType and child:GetObjectType() == "Cooldown" then
-            return child
-        end
-    end
-end
 
 local function SlotSortComparator(a, b)
     local ax, ay = a:GetCenter()
@@ -2082,27 +2054,6 @@ end
 
 local cachedSlots, cacheTime = nil, 0
 
-local function GetSortedSlots(forceRefresh)
-    local now = GetTime()
-    if not forceRefresh and cachedSlots and (now - cacheTime) < 0.5 then
-        return cachedSlots
-    end
-    local root = _G.BuffIconCooldownViewer
-    if not root or not root.GetChildren then cachedSlots = nil; return nil end
-    local slots = {}
-    for i = 1, root:GetNumChildren() do
-        local c = select(i, root:GetChildren())
-        if c and c.GetCenter and FindCooldown(c) then
-            slots[#slots + 1] = c
-        end
-    end
-    if #slots == 0 then cachedSlots = nil; return nil end
-    table.sort(slots, SlotSortComparator)
-    cachedSlots = slots
-    cacheTime = now
-    return slots
-end
-
 local function GetAllCDMSlots(root)
     if not root or not root.GetChildren then return {} end
     local slots = {}
@@ -2113,30 +2064,6 @@ local function GetAllCDMSlots(root)
         end
     end
     return slots
-end
-
-local function GetCDMBarButton(barKey, slotIndex)
-    local rootName = ns.CDM_BAR_ROOTS[barKey]
-    if not rootName then return nil end
-    local root = _G[rootName]
-    if not root or not root.GetChildren then return nil end
-    local slots = {}
-    for i = 1, root:GetNumChildren() do
-        local c = select(i, root:GetChildren())
-        if c and c.GetWidth and c:GetWidth() > 5 then
-            slots[#slots + 1] = c
-        end
-    end
-    if #slots == 0 then return nil end
-    table.sort(slots, SlotSortComparator)
-    return slots[slotIndex]
-end
-
-local function GetTargetButton(actionBar, actionButtonIndex)
-    if type(actionBar) == "string" and ns.CDM_BAR_ROOTS[actionBar] then
-        return GetCDMBarButton(actionBar, actionButtonIndex)
-    end
-    return GetActionButton(tonumber(actionBar) or 1, actionButtonIndex)
 end
 
 -------------------------------------------------------------------------------
@@ -2673,11 +2600,6 @@ local function GetCDMFont()
     end
     return CDM_FONT_FALLBACK
 end
-local function GetCDMOutline()
-    -- Forced crisp outline; the global "Never Show Slug" toggle drops the slug.
-    if EllesmereUI and EllesmereUI.SlugFlag then return EllesmereUI.SlugFlag("OUTLINE, SLUG") end
-    return "OUTLINE, SLUG"
-end
 local function SetBlizzCDMFont(fs, font, size, r, g, b)
     if not (fs and fs.SetFont) then return end
     EllesmereUI.ApplyIconTextFont(fs, font, size, "cdm")
@@ -2833,173 +2755,6 @@ CaptureCDMPositions = function()
     end
 
     return captured
-end
-
--------------------------------------------------------------------------------
---  Force Blizzard EditMode CooldownViewer settings
---  Ensures viewers are set to "Always Visible" so Blizzard's hideWhenInactive
---  and visibility modes don't interfere with CDM's frame management.
--------------------------------------------------------------------------------
--------------------------------------------------------------------------------
---  EnforceCooldownViewerEditModeSettings (one-shot)
---  Runs ONCE on initialization to set desired Edit Mode settings:
---    - VisibleSetting = Always on ALL viewers
---    - HideWhenInactive = 1 on buff viewers (BuffIcon + BuffBar)
---  SaveLayouts is called at most once, during init. Never at runtime.
---  This prevents tainting Blizzard frame properties (isActive, etc.)
---  which happens when SaveLayouts triggers a layout reapply from addon code.
--------------------------------------------------------------------------------
-local _editModePolicyApplied = false
-local _suppressPolicyPopup = false
-local function EnforceCooldownViewerEditModeSettings()
-    if _editModePolicyApplied then return end
-    if not (C_EditMode and C_EditMode.GetLayouts and C_EditMode.SaveLayouts
-            and Enum and Enum.EditModeSystem and Enum.EditModeSystem.CooldownViewer
-            and Enum.EditModeCooldownViewerSetting and Enum.CooldownViewerVisibleSetting
-            and Enum.EditModeCooldownViewerSystemIndices) then
-        return
-    end
-
-    local layoutInfo = C_EditMode.GetLayouts()
-    if type(layoutInfo) ~= "table" or type(layoutInfo.layouts) ~= "table" then return end
-
-    -- Merge preset layouts so activeLayout index resolves correctly
-    local numPresets = 0
-    if EditModePresetLayoutManager and EditModePresetLayoutManager.GetCopyOfPresetLayouts then
-        local presets = EditModePresetLayoutManager:GetCopyOfPresetLayouts()
-        if type(presets) == "table" then
-            numPresets = #presets
-            tAppendAll(presets, layoutInfo.layouts)
-            layoutInfo.layouts = presets
-        end
-    end
-
-    local activeLayout = type(layoutInfo.activeLayout) == "number"
-        and layoutInfo.layouts[layoutInfo.activeLayout]
-    if not activeLayout or type(activeLayout.systems) ~= "table" then return end
-
-    -- Preset layouts are read-only: SaveLayouts won't persist changes to
-    -- them, causing an infinite enforce -> save -> reload loop because the
-    -- preset resets on next login. Skip enforcement for presets and warn
-    -- the user once per session.
-    if numPresets > 0 and type(layoutInfo.activeLayout) == "number" and layoutInfo.activeLayout <= numPresets then
-        -- Preset layouts are read-only; we never modify them. Always Show Buffs
-        -- no longer requires a layout change (it draws placeholder icons), so
-        -- there is nothing to enforce or warn about on a preset layout.
-        _editModePolicyApplied = true
-        return
-    end
-
-    local changed = false
-    local cooldownSystem = Enum.EditModeSystem.CooldownViewer
-    local visSetting  = Enum.EditModeCooldownViewerSetting.VisibleSetting
-    local visAlways   = Enum.CooldownViewerVisibleSetting.Always
-    local hideEnum    = Enum.EditModeCooldownViewerSetting.HideWhenInactive
-    local buffIconIdx = Enum.EditModeCooldownViewerSystemIndices.BuffIcon
-    local buffBarIdx  = Enum.EditModeCooldownViewerSystemIndices.BuffBar
-
-    -- Returns changed(bool). A layout stores a CooldownViewer setting ONLY when
-    -- it's been changed away from Blizzard's default, so an absent entry means
-    -- "running at the default." defaultValue is that default: when it already
-    -- equals what we want we leave the entry absent (no change, no forced reload) --
-    -- the effective value is already correct. We only add an explicit entry when
-    -- the default differs from desired (e.g. BuffIcon HideWhenInactive 0 when
-    -- "Always Show Buffs" is on).
-    local function UpsertSetting(settings, settingEnum, desiredValue, defaultValue)
-        for _, s in ipairs(settings) do
-            if s.setting == settingEnum then
-                if s.value ~= desiredValue then
-                    s.value = desiredValue
-                    return true
-                end
-                return false
-            end
-        end
-        -- Absent: at the Blizzard default. Nothing to do if that already matches.
-        if desiredValue == defaultValue then
-            return false
-        end
-        settings[#settings + 1] = { setting = settingEnum, value = desiredValue }
-        return true
-    end
-
-    for _, sysInfo in ipairs(activeLayout.systems) do
-        if sysInfo.system == cooldownSystem and type(sysInfo.settings) == "table" then
-            -- VisibleSetting=Always on ALL viewers. Default is Always, so an absent
-            -- entry is already correct and is left alone.
-            if UpsertSetting(sysInfo.settings, visSetting, visAlways, visAlways) then
-                changed = true
-            end
-            -- Both buff viewers keep Blizzard's default HideWhenInactive=1
-            -- (inactive entries stay hidden). Always Show Buffs is now drawn by
-            -- our own per-bar placeholder icons, NOT by Blizzard's layout, so we
-            -- reset any stale HideWhenInactive=0 an older version wrote. New
-            -- installs are already at the default, so nothing changes here and
-            -- no reload is triggered -- only upgraders get a one-time reset.
-            if sysInfo.systemIndex == buffIconIdx or sysInfo.systemIndex == buffBarIdx then
-                if UpsertSetting(sysInfo.settings, hideEnum, 1, 1) then
-                    changed = true
-                end
-            end
-        end
-    end
-
-    _editModePolicyApplied = true
-    if not changed then return end
-
-    -- Save the corrected layout. Blizzard won't visually apply this until
-    -- the next login/reload, so we force a reload via popup.
-    C_EditMode.SaveLayouts(layoutInfo)
-
-    -- Show a forced (non-dismissable) reload popup (suppressed when called
-    -- from ReapplyEditModePolicy -- caller shows its own dismissable prompt)
-    if _suppressPolicyPopup then return end
-    -- First install: the Welcome picker is pending/open and ALWAYS ends in
-    -- its own forced ReloadUI, which applies the layout we just saved. A
-    -- second forced popup here would stomp the picker and wreck the very
-    -- first thing a new user sees -- stay silent and ride that reload.
-    if EllesmereUI and EllesmereUI._firstInstallPending then return end
-    C_Timer.After(0, function()
-        if not EllesmereUI or not EllesmereUI.ShowConfirmPopup then
-            ReloadUI()
-            return
-        end
-        EllesmereUI:ShowConfirmPopup({
-            title = "Edit Mode Update",
-            message = "EllesmereUI has updated your CDM Edit Mode settings to ensure cooldown tracking works correctly.\n\nA UI reload is required for the changes to take effect.",
-            confirmText = "Reload UI",
-            onConfirm = function() ReloadUI() end,
-        })
-        -- Force: no cancel, no escape, no click-outside dismiss
-        local popup = _G["EUIConfirmPopup"]
-        if popup then
-            -- Hide cancel button
-            if popup._cancelBtn then popup._cancelBtn:Hide() end
-            -- Center the confirm button
-            if popup._confirmBtn then
-                popup._confirmBtn:ClearAllPoints()
-                popup._confirmBtn:SetPoint("BOTTOM", popup, "BOTTOM", 0, 13)
-            end
-            -- Block escape key
-            popup:SetScript("OnKeyDown", function(self, key)
-                self:SetPropagateKeyboardInput(key ~= "ESCAPE")
-            end)
-            -- Block click-outside dismiss
-            if popup._dimmer then
-                popup._dimmer:SetScript("OnMouseDown", nil)
-            end
-        end
-    end)
-end
-
---- Re-apply EditMode CDM settings (called when showInactiveBuffIcons changes).
---- Resets the one-shot guard so the enforce function re-evaluates the layout.
---- Suppresses the built-in reload popup (caller shows its own).
-function ns.ReapplyEditModePolicy()
-    _editModePolicyApplied = false
-    _suppressPolicyPopup = true
-    EnforceCooldownViewerEditModeSettings()
-    _suppressPolicyPopup = false
 end
 
 -- One-time per-profile migration: the old GLOBAL Always Show Buffs settings
@@ -5224,6 +4979,9 @@ function ns.StyleOverlayCooldownText(oCd, barData, ssb, iconScale)
         or (barData and barData.cooldownTextPosition) or "center"
     local cdX = (ssb and ssb.cooldownTextX) or (barData and barData.cooldownTextX) or 0
     local cdY = (ssb and ssb.cooldownTextY) or (barData and barData.cooldownTextY) or 0
+    -- The overlay only runs during an active window, so it is "buff" text.
+    local bR, bG, bB = ns.ResolveCdmBuffTextColor and ns.ResolveCdmBuffTextColor(barData, ssb)
+    if bR then cdR, cdG, cdB = bR, bG, bB end
     for _, rgn in pairs({ oCd:GetRegions() }) do
         if rgn and rgn.GetObjectType and rgn:GetObjectType() == "FontString" then
             EllesmereUI.ApplyIconTextFont(rgn, cdFont, cdSize, "cdm")
@@ -5419,6 +5177,22 @@ end
 -- Default countdown color while a "Buff Duration" spell's buff is on you.
 ns.CDM_ACTIVE_TEXT_R, ns.CDM_ACTIVE_TEXT_G, ns.CDM_ACTIVE_TEXT_B = 0.3, 1, 0.3
 
+-- Countdown color while the icon shows an aura (buff/debuff) duration instead
+-- of a cooldown. Order: per-spell "Color (Buff On You)" > bar "Buff Duration
+-- Color" > the green default for per-spell "Buff Duration" spells. Returns nil
+-- when nothing is set, meaning "use the cooldown color".
+function ns.ResolveCdmBuffTextColor(barData, ssb)
+    if ssb and ssb.activeTextR then
+        return ssb.activeTextR, ssb.activeTextG, ssb.activeTextB
+    end
+    if barData and barData.buffTextR then
+        return barData.buffTextR, barData.buffTextG or 1, barData.buffTextB or 1
+    end
+    if ssb and ssb.trackBuffDuration then
+        return ns.CDM_ACTIVE_TEXT_R, ns.CDM_ACTIVE_TEXT_G, ns.CDM_ACTIVE_TEXT_B
+    end
+end
+
 -- Recolor one icon's countdown for its current state (buff on you vs cooling
 -- down). Called by the viewer shim only when that state flips, so it is not a
 -- per-tick path.
@@ -5433,9 +5207,9 @@ end
 function ns.ApplyCdTextStateColor(frame)
     local fd = frame and _getFD(frame)
     local cd = (fd and fd.cooldown) or (frame and (frame._cooldown or frame.Cooldown))
-    if not (cd and cd._euiCdTextR) then return end
+    if not (cd and cd._euiCdTextR and cd._euiActTextR) then return end
     local r, g, b = cd._euiCdTextR, cd._euiCdTextG, cd._euiCdTextB
-    if cd._euiActTextR and frame.wasSetFromAura == true then
+    if frame.wasSetFromAura == true then
         r, g, b = cd._euiActTextR, cd._euiActTextG, cd._euiActTextB
     end
     ColorCountdownRegions(cd, r, g, b, cd:GetRegions())
@@ -5685,17 +5459,13 @@ local function RefreshCDMIconAppearance(barKey)
                 -- or stomped anchor first becomes VISIBLE -- with CENTER, our
                 -- result and Blizzard's default were indistinguishable, so this
                 -- pass could silently no-op and nobody could tell.
-                -- Two text colors: cooling down (cdR/G/B) and, for spells with
-                -- per-spell "Buff Duration", while that buff is on you. The
-                -- shim flips between them via ns.ApplyCdTextStateColor.
+                -- Two text colors: cooling down (cdR/G/B) and while the icon
+                -- shows an aura duration (bar "Buff Duration Color" or the
+                -- per-spell override). The shim flips between them via
+                -- ns.ApplyCdTextStateColor.
                 cd._euiCdTextR, cd._euiCdTextG, cd._euiCdTextB = cdR, cdG, cdB
-                if ssb and ssb.trackBuffDuration then
-                    cd._euiActTextR = ssb.activeTextR or ns.CDM_ACTIVE_TEXT_R
-                    cd._euiActTextG = ssb.activeTextG or ns.CDM_ACTIVE_TEXT_G
-                    cd._euiActTextB = ssb.activeTextB or ns.CDM_ACTIVE_TEXT_B
-                else
-                    cd._euiActTextR = nil
-                end
+                cd._euiActTextR, cd._euiActTextG, cd._euiActTextB =
+                    ns.ResolveCdmBuffTextColor(barData, ssb)
                 local useAct = cd._euiActTextR and icon.wasSetFromAura == true
                 for _, rgn in pairs({ cd:GetRegions() }) do
                     if rgn and rgn.GetObjectType and rgn:GetObjectType() == "FontString" then
@@ -7373,10 +7143,6 @@ BuildAllCDMBars = function()
     if ns.MigrateAlwaysShowBuffsToPerBar then ns.MigrateAlwaysShowBuffsToPerBar() end
     -- Then merge legacy custom_buff (Auras) bars into the buff-family bars.
     if ns.MigrateCustomBuffBarsToBuffBars then ns.MigrateCustomBuffBarsToBuffBars() end
-
-    -- Force Blizzard's EditMode CooldownViewer to "Always Visible" so
-    -- hideWhenInactive and other viewer settings don't fight with CDM.
-    EnforceCooldownViewerEditModeSettings()
 
     -- Hide Blizzard CDM
     if ns.GetActiveCDMConfig(true).hideBlizzard then

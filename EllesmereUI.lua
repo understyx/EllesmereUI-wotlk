@@ -8480,17 +8480,6 @@ local function CreateMainFrame()
         return (scrollFrame and tonumber(scrollFrame:GetVerticalScroll())) or 0
     end
 
-    -- Instant scroll (for drag, page switch, etc.) -- also cancels any active animation
-    local function InstantScrollTo(val)
-        isSmoothing = false
-        smoothFrame:Hide()
-        scrollTarget = val
-        local scale = scrollFrame:GetEffectiveScale()
-        val = math.floor(val * scale + 0.5) / scale
-        scrollFrame:SetVerticalScroll(val)
-        UpdateScrollThumb()
-    end
-
     scrollFrame:SetScript("OnMouseWheel", function(self, delta)
         local maxScroll = EllesmereUI.SafeScrollRange(self)
         if maxScroll <= 0 then return end
@@ -11072,21 +11061,6 @@ EllesmereUI._RunConflictCheck = function()
         -- message = optional custom popup message override
         -- moduleCheck = optional function returning true if the specific sub-module is active
         --              (used for Basics sub-modules: minimap, friends, chat, etc.)
-        -- Per-addon enable check. Each EUI addon owns its own DB global;
-        -- `key` is the profile sub-table name used inside that DB.
-        -- Minimap, Friends, and QuestTracker no longer have a module-level
-        -- enable toggle (loaded == enabled); their conflict entries rely
-        -- on IsLoaded alone.
-        local function AddonEnabled(key)
-            local dbMap = {
-                cursor = _G._ECL_AceDB,
-            }
-            local db = dbMap[key]
-            if db and db.profile and db.profile[key] then
-                return db.profile[key].enabled ~= false
-            end
-            return true -- assume enabled if DB not yet available
-        end
         -- Blizzard UI Enhanced has sub-features stored as flags on
         -- EllesmereUIDB. Conflicts against a specific sub-feature only
         -- fire when that feature is actually enabled.

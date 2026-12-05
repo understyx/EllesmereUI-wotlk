@@ -29,9 +29,6 @@ initFrame:SetScript("OnEvent", function(self)
     local function GetABROptOutline()
         return (EllesmereUI and EllesmereUI.GetFontOutlineFlag and EllesmereUI.GetFontOutlineFlag()) or ""
     end
-    local function GetABROptUseShadow()
-        return not EllesmereUI or not EllesmereUI.GetFontUseShadow or EllesmereUI.GetFontUseShadow()
-    end
     local function SetPVFont(fs, font, size)
         if not (fs and fs.SetFont) then return end
         local f = GetABROptOutline()

@@ -798,17 +798,31 @@ end
 -- checks below cost one table read.
 local cooldownAuraSpells
 
+-- Returns false, or the spell's tracking mode: true, or "noswipe" when the
+-- buff window should show its countdown without the swipe.
 local function TracksCooldownAura(def)
     if not cooldownAuraSpells or def.trackingType ~= "cooldown" then return false end
-    if def.spellID and cooldownAuraSpells[def.spellID] then return true end
+    local mode = def.spellID and cooldownAuraSpells[def.spellID]
+    if mode then return mode end
     local ids = def.spellIDs
     if ids then
         for i = 1, #ids do
-            if cooldownAuraSpells[ids[i]] then return true end
+            mode = cooldownAuraSpells[ids[i]]
+            if mode then return mode end
         end
     end
     return false
 end
+
+-- Retail CDM code reads a cooldown icon's active state from
+-- frame.cooldownSwipeColor (red channel ~= 0 = active) and drives Active State
+-- Glow / Active Border from the Cooldown:SetSwipeColor hook. The 3.3.5 shim
+-- never had an active state; for "Buff Duration" icons the buff window IS it.
+local function MakeSwipeColor(r)
+    return { GetRGBA = function() return r, 0, 0, 1 end }
+end
+local SWIPE_COLOR_ACTIVE = MakeSwipeColor(1)
+local SWIPE_COLOR_INACTIVE = MakeSwipeColor(0)
 
 local function RefreshAdapterVisual(frame)
     if not frame then return end
@@ -898,9 +912,27 @@ local function RefreshAdapterVisual(frame)
     frame._adapterActive = isActive and true or false
     local wasFromAura = frame.wasSetFromAura == true
     frame.wasSetFromAura = (isAura or trackCdAura) and state and state.auraActive or false
-    -- "Buff Duration" icon switched between buff-on-you and cooldown; recolor
+    -- Icon switched between showing an aura duration and a cooldown; recolor
     -- after CooldownFrame_Set below, which may create the countdown text.
-    local recolorCdText = trackCdAura and wasFromAura ~= (frame.wasSetFromAura == true)
+    -- ApplyCdTextStateColor no-ops for icons without a separate buff color.
+    local recolorCdText = wasFromAura ~= (frame.wasSetFromAura == true)
+    -- "Buff Duration" icons: the buff window is the icon's active state.
+    local buffActive = trackCdAura and frame.wasSetFromAura == true
+    local activeFlip = false
+    if trackCdAura then
+        local want = buffActive and SWIPE_COLOR_ACTIVE or SWIPE_COLOR_INACTIVE
+        activeFlip = frame.cooldownSwipeColor ~= want
+        frame.cooldownSwipeColor = want
+    elseif frame.cooldownSwipeColor then
+        -- Option turned off mid-window: drop back to inactive once.
+        activeFlip = frame.cooldownSwipeColor == SWIPE_COLOR_ACTIVE
+        frame.cooldownSwipeColor = nil
+    end
+    -- "Buff Duration (No Swipe)": hide the swipe for the buff window only;
+    -- the countdown text stays (see SetSuppressSwipe in Compatibility/Frame.lua).
+    if frame.Cooldown and frame.Cooldown.SetSuppressSwipe then
+        frame.Cooldown:SetSuppressSwipe(buffActive and trackCdAura == "noswipe")
+    end
     local activeAuraSpellID = isAura and state and state.auraActive
         and state.matchedAuraSpellID or nil
     frame._activeAuraSpellID = activeAuraSpellID
@@ -921,6 +953,11 @@ local function RefreshAdapterVisual(frame)
             isActive and duration > 0 and 1 or 0)
     end
     if recolorCdText and ns.ApplyCdTextStateColor then ns.ApplyCdTextStateColor(frame) end
+    -- Fire the CDM's SetSwipeColor hook so Active State Glow / Border follow
+    -- the buff window. Only on a flip, never per update.
+    if activeFlip and frame.Cooldown and frame.Cooldown.SetSwipeColor then
+        frame.Cooldown:SetSwipeColor(0, 0, 0, 0.7)
+    end
 
     if isAura and (wasActive ~= (isActive and true or false)
         or (isActive and not wasShown)
@@ -1635,7 +1672,7 @@ end
 -- fallback only for clients that cannot expose an ID for a slot. This preserves
 -- correct rank selection while definitions walk spellIDs newest-to-oldest below.
 local function BuildLearnedSpellbookIndex()
-    local learnedIDs, fallbackKeys, learnedTalentNames = {}, {}, {}
+    local learnedIDs, fallbackKeys, learnedTalentNames, learnedTalentRanks = {}, {}, {}, {}
     if GetNumSpellTabs and GetSpellTabInfo then
         local bookType = BOOKTYPE_SPELL or "spell"
         for tab = 1, (GetNumSpellTabs() or 0) do
@@ -1682,12 +1719,45 @@ local function BuildLearnedSpellbookIndex()
                 local name, _, _, _, rank = GetTalentInfo(tab, talent)
                 if name and (rank or 0) > 0 then
                     learnedTalentNames[name] = true
+                    learnedTalentRanks[name] = rank
                 end
             end
         end
     end
 
-    return learnedIDs, fallbackKeys, learnedTalentNames
+    return learnedIDs, fallbackKeys, learnedTalentNames, learnedTalentRanks
+end
+
+-- Learned talent names from the latest availability pass. Definition
+-- requirements run inside that pass, so they read this set instead of
+-- rescanning the talent tree per definition.
+local currentTalentNames, currentTalentRanks
+
+local function EnsureTalentCache()
+    if not currentTalentNames then
+        local _, _, names, ranks = BuildLearnedSpellbookIndex()
+        currentTalentNames, currentTalentRanks = names, ranks
+    end
+end
+
+-- True when the player has at least one rank in the talent named like
+-- spellID. GetTalentInfo indices are not stable across 3.3.5 clients, so
+-- talents are matched by localized name: pass the talent's own spell ID (or
+-- any spell sharing its exact name), never a proc aura with a different name.
+function ns.CDM_HasTalent(spellID)
+    local name = GetSpellInfo and GetSpellInfo(spellID)
+    if not name then return false end
+    EnsureTalentCache()
+    return currentTalentNames[name] == true
+end
+
+-- Points spent in the talent named like spellID (0 when unlearned). Same
+-- name-matching contract as ns.CDM_HasTalent.
+function ns.CDM_GetTalentRank(spellID)
+    local name = GetSpellInfo and GetSpellInfo(spellID)
+    if not name then return 0 end
+    EnsureTalentCache()
+    return currentTalentRanks[name] or 0
 end
 
 local function IsDefinitionSpellKnown(spellID, learnedIDs, fallbackKeys, learnedTalentNames, strict)
@@ -1720,7 +1790,8 @@ end
 
 local function ReevaluateAvailability()
     local _, playerClass = UnitClass("player")
-    local learnedIDs, fallbackKeys, learnedTalentNames = BuildLearnedSpellbookIndex()
+    local learnedIDs, fallbackKeys, learnedTalentNames, learnedTalentRanks = BuildLearnedSpellbookIndex()
+    currentTalentNames, currentTalentRanks = learnedTalentNames, learnedTalentRanks
 
     for cdID, def in pairs(definitions) do
         local allowed = true
@@ -1910,7 +1981,7 @@ function ns.SetCooldownAuraTracking(set)
     if old == set then return end
     if old and set then
         local same = true
-        for k in pairs(old) do if not set[k] then same = false; break end end
+        for k, v in pairs(old) do if set[k] ~= v then same = false; break end end
         if same then for k in pairs(set) do if not old[k] then same = false; break end end end
         if same then return end
     end

@@ -7,16 +7,7 @@ local CDM_CATEGORY_UTILITY   = 2
 local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
+local HasTalent = ns.CDM_HasTalent
 
 -- Mage = class 08. Cooldowns = 108XXX, Buffs/Procs = 208XXX.
 
@@ -41,7 +32,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 11) -- Frost: Icy Veins
+            return HasTalent(12472) -- Frost: Icy Veins
         end,
         resolveSpellID = function()
             return 12472
@@ -59,7 +50,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 19) -- Arcane: Arcane Power
+            return HasTalent(12042) -- Arcane: Arcane Power
         end,
         resolveSpellID = function()
             return 12042
@@ -77,7 +68,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 13) -- Arcane: Presence of Mind
+            return HasTalent(12043) -- Arcane: Presence of Mind
         end,
         resolveSpellID = function()
             return 12043
@@ -95,7 +86,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 18) -- Fire: Combustion
+            return HasTalent(11129) -- Fire: Combustion
         end,
         resolveSpellID = function()
             return 11129
@@ -113,7 +104,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 13) -- Frost: Cold Snap
+            return HasTalent(11958) -- Frost: Cold Snap
         end,
         resolveSpellID = function()
             return 11958
@@ -131,7 +122,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 21) -- Frost: Summon Water Elemental
+            return HasTalent(31687) -- Frost: Summon Water Elemental
         end,
         resolveSpellID = function()
             return 31687
@@ -149,7 +140,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 25) -- Frost: Deep Freeze
+            return HasTalent(44572) -- Frost: Deep Freeze
         end,
         resolveSpellID = function()
             return 44572
@@ -252,7 +243,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 22) -- Fire: Dragon's Breath
+            return HasTalent(31661) -- Fire: Dragon's Breath
         end,
         resolveSpellID = function()
             return 42950
@@ -271,7 +262,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 13) -- Fire: Blast Wave
+            return HasTalent(11113) -- Fire: Blast Wave
         end,
         resolveSpellID = function()
             return 42945
@@ -303,7 +294,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 22) -- Arcane: Missile Barrage
+            return HasTalent(44404) -- Arcane: Missile Barrage
         end,
         resolveSpellID = function()
             return 44401
@@ -324,7 +315,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 21) -- Fire: Hot Streak
+            return HasTalent(44445) -- Fire: Hot Streak
         end,
         resolveSpellID = function()
             return 48108
@@ -345,7 +336,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 18) -- Frost: Fingers of Frost
+            return HasTalent(44543) -- Frost: Fingers of Frost
         end,
         resolveSpellID = function()
             return 44544
@@ -366,7 +357,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 19) -- Frost: Brain Freeze
+            return HasTalent(44546) -- Frost: Brain Freeze
         end,
         resolveSpellID = function()
             return 57761

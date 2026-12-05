@@ -6,6 +6,8 @@
 local EUI = EllesmereUI
 local Catalog = EUI and EUI.RaidCooldownCatalog
 local selectedGroupID
+-- Whether the icon label size/offset rows are expanded (session only).
+local iconLabelsExpanded = false
 
 local ACTION_VALUES = {
     none = "None",
@@ -17,6 +19,11 @@ local TARGET_VALUES = { none = "Hidden", inline = "Inline" }
 local TARGET_ORDER = { "none", "inline" }
 local STYLE_VALUES = { bars = "Bars", icons = "Icons" }
 local STYLE_ORDER = { "bars", "icons" }
+local ICON_TEXT_VALUES = {
+    none = "Hidden", top = "Top", center = "Center", bottom = "Bottom",
+    above = "Above", below = "Below",
+}
+local ICON_TEXT_ORDER = { "none", "top", "center", "bottom", "above", "below" }
 local ROLE_ITEMS = {
     { key = "TANK", label = "Tank" },
     { key = "HEALER", label = "Healer" },
@@ -350,6 +357,52 @@ local function BuildGroupsPage(parent, yOffset)
               getValue = function() return group.colorBarByClass == true end,
               setValue = function(value) group.colorBarByClass = value; RefreshRuntime(false) end }
         ); y = y - h
+    else
+        local function OffsetSlider(text, key)
+            return { type = "slider", text = text, min = -50, max = 50, step = 1,
+                getValue = function() return group[key] or 0 end,
+                setValue = function(value) group[key] = value; RefreshRuntime(false) end }
+        end
+        _, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Player Name Position", values = ICON_TEXT_VALUES, order = ICON_TEXT_ORDER,
+              tooltip = "Where the caster's name is drawn on or around the icon.",
+              getValue = function() return group.iconNamePos or "bottom" end,
+              setValue = function(value) group.iconNamePos = value; RefreshRuntime(false) end },
+            { type = "dropdown", text = "Last Target Position", values = ICON_TEXT_VALUES, order = ICON_TEXT_ORDER,
+              tooltip = "Where the last target is drawn on or around the icon. Cleared once the cooldown is ready.",
+              getValue = function() return group.iconTargetPos or "none" end,
+              setValue = function(value) group.iconTargetPos = value; RefreshRuntime(false) end }
+        ); y = y - h
+        local function SizeSlider(text, key, which)
+            return { type = "slider", text = text, min = 6, max = 30, step = 1,
+                getValue = function()
+                    local module = Module()
+                    if group[key] then return group[key] end
+                    return module and module.IconLabelFontSize(group, group.iconSize or 36, which)
+                        or math.max(7, math.floor((group.iconSize or 36) * 0.24))
+                end,
+                setValue = function(value) group[key] = value; RefreshRuntime(false) end }
+        end
+        _, h = W:WideButton(parent,
+            iconLabelsExpanded and "Hide Name Size & Offsets" or "Show Name Size & Offsets", y,
+            function()
+                iconLabelsExpanded = not iconLabelsExpanded
+                EUI:RefreshPage(true)
+            end, 450); y = y - h
+        if iconLabelsExpanded then
+            _, h = W:DualRow(parent, y,
+                SizeSlider("Player Name Size", "iconNameSize", "name"),
+                SizeSlider("Last Target Size", "iconTargetSize", "target")
+            ); y = y - h
+            _, h = W:DualRow(parent, y,
+                OffsetSlider("Player Name X Offset", "iconNameX"),
+                OffsetSlider("Player Name Y Offset", "iconNameY")
+            ); y = y - h
+            _, h = W:DualRow(parent, y,
+                OffsetSlider("Last Target X Offset", "iconTargetX"),
+                OffsetSlider("Last Target Y Offset", "iconTargetY")
+            ); y = y - h
+        end
     end
 
     _, h = W:Spacer(parent, y, 8); y = y - h
@@ -371,7 +424,10 @@ local function BuildGroupsPage(parent, yOffset)
         { type = "slider", text = iconMode and "Icon Spacing" or "Spell Spacing", min = 0, max = 20, step = 1,
           getValue = function() return group.spacing or 4 end,
           setValue = function(value) group.spacing = value; RefreshRuntime(false) end },
-        nil
+        { type = "slider", text = "Max Name Length", min = 0, max = 20, step = 1,
+          tooltip = "Shortens player and target names to this many characters. 0 fits names to the icon or name column instead. In icon mode, a set length lets the name extend past the icon edges.",
+          getValue = function() return group.nameMaxLength or 0 end,
+          setValue = function(value) group.nameMaxLength = value; RefreshRuntime(false) end }
     ); y = y - h
 
     _, h = W:Spacer(parent, y, 8); y = y - h

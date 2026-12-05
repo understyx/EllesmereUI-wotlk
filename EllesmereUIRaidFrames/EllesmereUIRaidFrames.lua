@@ -1105,7 +1105,6 @@ do
 
     local editModeWatcher = CreateFrame("Frame")
     editModeWatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
-    editModeWatcher:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
     editModeWatcher:SetScript("OnEvent", function()
         C_Timer.After(0, applyEditModeOverlaySuppression)
     end)
@@ -1116,25 +1115,6 @@ do
         hooksecurefunc("CompactRaidFrameManager_UpdateShown", function()
             C_Timer.After(0, applyEditModeOverlaySuppression)
         end)
-    end
-
-    local function hookEditModeManager()
-        if not EditModeManagerFrame then return end
-        local fd = EllesmereUI._GetFFD(EditModeManagerFrame)
-        if fd.rfOverlayHooked then return end
-        fd.rfOverlayHooked = true
-        -- OnShow = Edit Mode entered (overlay appears); Hide = Edit Mode closed.
-        EditModeManagerFrame:HookScript("OnShow", function()
-            C_Timer.After(0, applyEditModeOverlaySuppression)
-        end)
-        hooksecurefunc(EditModeManagerFrame, "Hide", function()
-            C_Timer.After(0, applyEditModeOverlaySuppression)
-        end)
-    end
-    if EditModeManagerFrame then
-        hookEditModeManager()
-    elseif EventUtil and EventUtil.ContinueOnAddOnLoaded then
-        EventUtil.ContinueOnAddOnLoaded("Blizzard_EditMode", hookEditModeManager)
     end
 end
 
@@ -3111,8 +3091,7 @@ function ns.AttachRaidUnitMenu(frame)
     else
         frame:SetAttribute("*type2", "togglemenu")
     end
-    if EllesmereUI.USE_SECURE_UNIT_MENU_PROXY or frame._euiFocusMenuFiltered
-        or not frame.menu then return end
+    if frame._euiFocusMenuFiltered or not frame.menu then return end
     frame._euiFocusMenuFiltered = true
     frame._euiUnfilteredUnitMenu = frame.menu
     frame.menu = function(self, unit)

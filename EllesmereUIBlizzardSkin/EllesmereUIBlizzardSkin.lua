@@ -47,7 +47,6 @@ local WINDOW_ENABLE_KEYS = {
     macros          = "reskinMacros",
     settings        = "reskinSettings",
     addonlist       = "reskinAddonList",
-    craftorders     = "reskinCraftOrders",
     trainer         = "reskinTrainer",
     gossip          = "reskinGossip",
     quest           = "reskinQuest",

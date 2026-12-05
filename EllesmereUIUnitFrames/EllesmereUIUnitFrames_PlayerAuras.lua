@@ -9,7 +9,6 @@ local addon, ns = ...
 local GetFFD = EllesmereUI._GetFFD
 
 local ICON_ZOOM = 0.055  -- fallback crop (same as totem bar); user values in profile
-local BLIZZARD_AURA_ICON_SIZE = 30 -- visible icon inside the native 32px aura button
 
 -------------------------------------------------------------------------------
 --  Settings helper
@@ -93,153 +92,6 @@ local function FormatCompactDuration(timeLeft, style)
     return string.format("%d", math.floor(timeLeft + 0.5))
 end
 
--------------------------------------------------------------------------------
---  Per-button skinning
--------------------------------------------------------------------------------
-local function SkinAuraButton(btn, isDebuff)
-    local cfg = PA()
-    if not cfg then return end
-    -- Skip layout anchors
-    if btn.isAuraAnchor then return end
-
-    local ffd = GetFFD(btn)
-    if not ffd then return end
-
-    -- Already styled at the current settings: nothing below would change a
-    -- pixel. This is the read that _paSkinned was always missing.
-    if ffd._paSkinned == skinGen and ffd._paSkinDebuff == isDebuff then return end
-
-    -- Icon zoom crop (btn.Icon is a Frame in Midnight; find the Texture inside)
-    local iconFrame = btn.Icon
-    local iconTex
-    if iconFrame then
-        -- Try known child names first
-        iconTex = iconFrame.Texture or iconFrame.texture
-        -- Fallback: scan for the first Texture region
-        if not iconTex and iconFrame.GetRegions then
-            for i = 1, iconFrame:GetNumRegions() do
-                local r = select(i, iconFrame:GetRegions())
-                if r and r:IsObjectType("Texture") and r.SetTexCoord then
-                    iconTex = r
-                    break
-                end
-            end
-        end
-        -- iconFrame itself might be a Texture (pre-Midnight)
-        if not iconTex and iconFrame.SetTexCoord then
-            iconTex = iconFrame
-        end
-    end
-    if iconTex and iconTex.SetTexCoord then
-        local z
-        if isDebuff then z = cfg.debuffIconZoom else z = cfg.buffIconZoom end
-        z = z or ICON_ZOOM
-        iconTex:SetTexCoord(z, 1 - z, z, 1 - z)
-    end
-
-    -- Hide Blizzard border (alpha, not Hide, to avoid taint)
-    -- Keep it visible on debuffs when noBorderDebuffs is enabled (colored border)
-    if btn.DebuffBorder then
-        if isDebuff and cfg.noBorderDebuffs then
-            btn.DebuffBorder:SetAlpha(1)
-        else
-            btn.DebuffBorder:SetAlpha(0)
-        end
-    end
-
-    -- Duration text styling (btn.Duration may be a Frame containing a FontString)
-    local durFS = btn.Duration
-    if durFS and not durFS.SetFont and durFS.GetRegions then
-        -- Duration is a Frame; find the FontString inside
-        for i = 1, durFS:GetNumRegions() do
-            local r = select(i, durFS:GetRegions())
-            if r and r.SetFont then durFS = r; break end
-        end
-    end
-    if durFS and durFS.SetFont and not ffd._paDurHooked
-        and type(btn.UpdateDuration) == "function" then
-        ffd._paDurHooked = true
-        local fs = durFS
-        hooksecurefunc(btn, "UpdateDuration", function(_, timeLeft)
-            local pa = PA()
-            local style = pa and pa.durationFormat
-            if not style or style == "blizzard" then return end
-            if type(timeLeft) ~= "number" then return end
-            if timeLeft <= 0 then return end
-            fs:SetText(FormatCompactDuration(timeLeft, style))
-        end)
-    end
-
-    if durFS and durFS.SetFont then
-        if cfg.showText then
-            local fontPath = EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("unitFrames") or STANDARD_TEXT_FONT
-            local outline = EllesmereUI.GetFontOutlineFlag and EllesmereUI.GetFontOutlineFlag("unitFrames") or "OUTLINE, SLUG"
-            if EllesmereUI and EllesmereUI.PrimeFontShadow then EllesmereUI.PrimeFontShadow(durFS, outline == "") end
-            durFS:SetFont(fontPath, cfg.textSize or 11, outline)
-            durFS:SetTextColor(1, 1, 1, 1)
-        else
-            durFS:SetTextColor(0, 0, 0, 0)
-        end
-    end
-
-    -- Count text styling
-    local countFS = btn.Count
-    if countFS and not countFS.SetFont and countFS.GetRegions then
-        for i = 1, countFS:GetNumRegions() do
-            local r = select(i, countFS:GetRegions())
-            if r and r.SetFont then countFS = r; break end
-        end
-    end
-    if countFS and countFS.SetFont then
-        local fontPath = EllesmereUI.GetFontPath and EllesmereUI.GetFontPath("unitFrames") or STANDARD_TEXT_FONT
-        -- Stack count always uses a forced OUTLINE, SLUG flag (keeps the digits
-        -- crisp regardless of the user's global font-outline setting).
-        EllesmereUI.ApplyIconTextFont(countFS, fontPath, cfg.textSize or 11, "unitFrames")
-    end
-
-    -- The shared border-style engine requires a frame we own. Keep that frame
-    -- anchored to the icon instead of applying a backdrop to Blizzard's button.
-    local anchorFrame = iconFrame or btn
-    local bs = cfg.borderSize or 1
-    local skipBorder = isDebuff and cfg.noBorderDebuffs
-    local border = ffd._paBorder
-    if not border then
-        border = EllesmereUI.SafeCreateFrame("Frame", nil, btn)
-        border:EnableMouse(false)
-        ffd._paBorder = border
-    end
-    border:SetFrameLevel(cfg.borderBehind and math.max(0, btn:GetFrameLevel() - 1) or (btn:GetFrameLevel() + 10))
-    -- Use the visible icon bounds rather than the full native button bounds.
-    border:ClearAllPoints()
-    border:SetPoint("CENTER", anchorFrame, "CENTER", 0, 0)
-    border:SetSize(BLIZZARD_AURA_ICON_SIZE, BLIZZARD_AURA_ICON_SIZE)
-    EllesmereUI.ApplyBorderStyle(border,
-        (bs > 0 and not skipBorder) and bs or 0,
-        cfg.borderR or 0, cfg.borderG or 0, cfg.borderB or 0, cfg.borderA or 1,
-        cfg.borderTexture or "solid",
-        cfg.borderTextureOffset, cfg.borderTextureOffsetY,
-        cfg.borderTextureShiftX, cfg.borderTextureShiftY,
-        "unitframes", bs)
-
-    ffd._paSkinned = skinGen
-    ffd._paSkinDebuff = isDebuff
-end
-
--------------------------------------------------------------------------------
---  Iterate and skin all visible aura buttons on a frame
--------------------------------------------------------------------------------
-local function SkinAllButtons(frame, isDebuff)
-    if not frame or not frame.auraFrames then return end
-    for _, btn in pairs(frame.auraFrames) do
-        if btn and btn.Icon and not btn.isAuraAnchor then
-            SkinAuraButton(btn, isDebuff)
-        end
-    end
-end
-
--------------------------------------------------------------------------------
---  Full refresh (called on setting change or UNIT_AURA)
--------------------------------------------------------------------------------
 -------------------------------------------------------------------------------
 --  3.3.5 aura buttons
 --
@@ -352,11 +204,6 @@ local function RefreshAll()
     if not (cfg and cfg.enabled) then return end
     -- Once per refresh, not once per button.
     NoteConfig(cfg)
-    if BuffFrame and BuffFrame.auraFrames then
-        SkinAllButtons(BuffFrame, false)
-        SkinAllButtons(DebuffFrame, true)
-        return
-    end
     EnsureWotlkHooks()
     SkinWotlkButtons("BuffButton", BUFF_MAX_DISPLAY or 32, false)
     SkinWotlkButtons("DebuffButton", DEBUFF_MAX_DISPLAY or 16, true)
@@ -433,7 +280,7 @@ local function LayoutEnabled()
     if sessionEnabled == nil then
         local cfg = PA()
         if not cfg then return false end
-        sessionEnabled = (cfg.enabled and not (BuffFrame and BuffFrame.auraFrames)) and true or false
+        sessionEnabled = cfg.enabled and true or false
     end
     return sessionEnabled
 end

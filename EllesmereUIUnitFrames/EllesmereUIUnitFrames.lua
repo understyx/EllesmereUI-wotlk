@@ -1218,10 +1218,6 @@ local function GetSelectedFont(unitKey)
     return cachedFontPath
 end
 
-local function GetUFUseShadow()
-    return not EllesmereUI or not EllesmereUI.GetFontUseShadow or EllesmereUI.GetFontUseShadow("unitFrames")
-end
-
 local function SetFSFont(fs, size, flags)
   if not (fs and fs.SetFont) then return end
   -- Outline flag is already slug-gated at the source (GetFontOutlineFlag).
@@ -2606,40 +2602,6 @@ end
 function ns.GetBossDebuffSpacing(s, simpleOn)
     if simpleOn then return (s and s.simpleDebuffSpacing) or 1 end
     return (s and s.debuffSpacing) or 1
-end
-
-local function GetPlayerTargetHealthTag(unit)
-    local tbl = (unit == "target") and db.profile.target or db.profile.player
-    local display = tbl.healthDisplay or "both"
-    if display == "curhpshort" then
-        return "[curhpshort]"
-    elseif display == "perhp" then
-        return "[eui-perhp]%"
-    else
-        return "[curhpshort] | [eui-perhp]%"
-    end
-end
-
-local function GetFocusHealthTag()
-    local display = db.profile.focus.healthDisplay or "perhp"
-    if display == "curhpshort" then
-        return "[curhpshort]"
-    elseif display == "both" then
-        return "[curhpshort] | [eui-perhp]%"
-    else
-        return "[eui-perhp]%"
-    end
-end
-
-local function GetBossHealthTag()
-    local display = db.profile.boss.healthDisplay or "perhp"
-    if display == "curhpshort" then
-        return "[curhpshort]"
-    elseif display == "both" then
-        return "[curhpshort] | [eui-perhp]%"
-    else
-        return "[eui-perhp]%"
-    end
 end
 
 -- Build a truncated name tag for the given settings prefix (e.g. "leftText", "btbLeft").
@@ -4991,14 +4953,6 @@ local function CreatePortrait(frame, side, frameHeight, unit)
     ApplyDetachedPortraitShape(backdrop, uSettings, unit)
 
     return active
-end
-
--- Returns the unlock position key for a unit's castbar, or nil
-local function CastbarUnlockKey(unit)
-    if unit == "player" then return "playerCastbar"
-    elseif unit == "target" then return "targetCastbar"
-    elseif unit == "focus" then return "focusCastbar"
-    end
 end
 
 -- ApplyCastbarUnlockPos removed: cast bar positioning is now fully owned
@@ -11078,8 +11032,7 @@ function ns.AttachUnitFrameMenu(frame)
     else
         frame:SetAttribute("*type2", "togglemenu")
     end
-    if EllesmereUI.USE_SECURE_UNIT_MENU_PROXY or frame._euiFocusMenuFiltered
-        or not frame.menu then return end
+    if frame._euiFocusMenuFiltered or not frame.menu then return end
     frame._euiFocusMenuFiltered = true
     frame._euiUnfilteredUnitMenu = frame.menu
     frame.menu = function(self, unit)
@@ -11253,27 +11206,14 @@ function InitializeFrames()
     -- from ReloadFrames so toggling the setting works without a /reload).
     ApplyBlizzCastbarState()
 
-    -- Re-apply after zone changes and after Edit Mode closes, both of which
-    -- can cause Blizzard to reparent or re-hide the cast bar.
+    -- Re-apply after zone changes, which can cause Blizzard to reparent or
+    -- re-hide the cast bar.
     if not frames._cbSuppressFrame then
         frames._cbSuppressFrame = EllesmereUI.SafeCreateFrame("Frame")
         frames._cbSuppressFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-        frames._cbSuppressFrame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
         frames._cbSuppressFrame:SetScript("OnEvent", function()
-            -- Deferred: EDIT_MODE_LAYOUTS_UPDATED is dispatched from inside
-            -- Edit Mode's own operations; applying suppression state there
-            -- writes cast bar state mid-pass (same taint mechanism as the
-            -- DisableBlizzard override at the top of this file).
             C_Timer.After(0, ApplyBlizzCastbarState)
         end)
-        -- Edit Mode exit reparents the cast bar back into its layout frame
-        -- (which gets hidden), so re-apply our state when the panel closes.
-        if EditModeManagerFrame and not EllesmereUI._GetFFD(EditModeManagerFrame).castbarHooked then
-            EllesmereUI._GetFFD(EditModeManagerFrame).castbarHooked = true
-            hooksecurefunc(EditModeManagerFrame, "Hide", function()
-                C_Timer.After(0, ApplyBlizzCastbarState)
-            end)
-        end
     end
 
     -- Resize frame and portrait to account for class power pips above health bar

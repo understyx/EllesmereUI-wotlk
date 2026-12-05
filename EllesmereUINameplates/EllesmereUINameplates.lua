@@ -703,12 +703,17 @@ function PlateMethods:RefreshNamePosition(localOnly)
             end
             fs:ClearAllPoints()
             fs:SetPoint(cfg[1], self.health, cfg[2], cfg[3] + xOff, cfg[4] + yOff)
+            -- Justify to the slot's anchor side; FontStrings default to CENTER,
+            -- which centred Left/Right slot text inside its bar-width box.
+            local point = cfg[1]
+            fs:SetJustifyH((point == "LEFT" or point == "RIGHT") and point or "CENTER")
             if GetTextSlot(slotKey) == "enemyName" then
                 local barW = ns.GetHealthBarWidth()
                 local pct = DB().enemyNameWidthPct or 100
                 fs:SetWidth(max(1, barW * pct / 100))
             else
-                fs:SetWidth(ns.GetHealthBarWidth())
+                -- Auto-size (matches the options preview) so the text hugs its anchor.
+                fs:SetWidth(0)
             end
         end
     end

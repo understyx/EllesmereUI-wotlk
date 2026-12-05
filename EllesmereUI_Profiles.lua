@@ -1855,7 +1855,7 @@ do
         "reskinLootToast", "lootToastQualityStrip",
         "reskinMicroMenu", "reskinDressUp", "reskinTransmog",
         "reskinMerchant", "reskinAuctionHouse", "reskinMacros",
-        "reskinSettings", "reskinAddonList", "reskinCraftOrders",
+        "reskinSettings", "reskinAddonList",
         "reskinTrainer", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
         "blizzWindowSkinStyles", "blizzWindowModernDefault",
         "blizzWinAccentBar", "blizzWinBarFill", "blizzWinLinks",

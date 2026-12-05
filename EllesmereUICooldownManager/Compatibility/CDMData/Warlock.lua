@@ -7,16 +7,7 @@ local CDM_CATEGORY_UTILITY   = 2
 local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
+local HasTalent = ns.CDM_HasTalent
 
 local function HasPetSpellByID(spellID)
     if not HasPetSpells or not GetSpellBookItemName or not GetSpellInfo then
@@ -56,7 +47,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 26) -- Demo: Metamorphosis
+            return HasTalent(47241) -- Demo: Metamorphosis
         end,
         resolveSpellID = function()
             return 47241
@@ -95,7 +86,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 24) -- Destro: Chaos Bolt
+            return HasTalent(50796) -- Destro: Chaos Bolt
         end,
         resolveSpellID = function()
             return 59172
@@ -113,7 +104,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 13) -- Destro: Conflagrate
+            return HasTalent(17962) -- Destro: Conflagrate
         end,
         resolveSpellID = function()
             return 17962
@@ -136,7 +127,7 @@ Register({
     execute = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 3) -- Destro: Shadowburn
+            return HasTalent(17877) -- Destro: Shadowburn
         end,
         resolveSpellID = function()
             return 47827
@@ -155,7 +146,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 26) -- Affliction: Haunt
+            return HasTalent(48181) -- Affliction: Haunt
         end,
         resolveSpellID = function()
             return 59164
@@ -188,7 +179,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 20) -- Demo: Demonic Empowerment
+            return HasTalent(47193) -- Demo: Demonic Empowerment
         end,
         resolveSpellID = function()
             return 47193
@@ -208,7 +199,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 18) -- Destro: Shadowfury
+            return HasTalent(30283) -- Destro: Shadowfury
         end,
         resolveSpellID = function()
             return 47847
@@ -313,7 +304,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 5) -- Affliction: Nightfall
+            return HasTalent(18094) -- Affliction: Nightfall
         end,
         resolveSpellID = function()
             return 17941
@@ -334,7 +325,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 16) -- Destro: Backdraft
+            return HasTalent(47258) -- Destro: Backdraft
         end,
         resolveSpellID = function()
             return 54277
@@ -355,7 +346,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 21) -- Demo: Molten Core
+            return HasTalent(47245) -- Demo: Molten Core
         end,
         resolveSpellID = function()
             return 71165
@@ -376,7 +367,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 22) -- Demo: Decimation
+            return HasTalent(63156) -- Demo: Decimation
         end,
         resolveSpellID = function()
             return 63167
@@ -397,7 +388,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 11) -- Destro: Backlash
+            return HasTalent(34935) -- Destro: Backlash
         end,
         resolveSpellID = function()
             return 34936

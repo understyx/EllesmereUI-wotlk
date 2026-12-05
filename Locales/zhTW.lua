@@ -5348,3 +5348,12 @@ L["Hide Permanent Buffs"] = "隱藏永久增益"
 L["Hides buffs without a duration (auras, stances, mounts, Trueshot Aura, ...). Right-click cancelling and tooltips still work on the icons that remain."] = "隱藏沒有持續時間的增益（光環、姿態、坐騎、強擊光環等）。剩餘的圖示仍支援右鍵取消與滑鼠提示。"
 L["Weapon Enchants"] = "武器附魔"
 L["Color (Buff On You)"] = "顏色（增益在你身上）"
+L["Separate Buff Color"] = "單獨的增益顏色"
+L["Buff Duration Color"] = "增益持續時間顏色"
+L["Show Buff Duration (No Swipe)"] = "顯示增益持續時間（無轉圈）"
+L["Normal Swipe"] = "正常轉圈動畫"
+
+-- Short labels
+L["C: "] = "游標："
+L["N/A"] = "不適用"
+L["P: %.0f, %.0f"] = "玩家：%.0f, %.0f"

@@ -7,16 +7,7 @@ local CDM_CATEGORY_UTILITY   = 2
 local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
+local HasTalent = ns.CDM_HasTalent
 
 -- Shaman = class 07. Cooldowns = 107XXX, Buffs/Procs = 207XXX.
 
@@ -61,7 +52,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 16) -- Elemental: Elemental Mastery
+            return HasTalent(16166) -- Elemental: Elemental Mastery
         end,
         resolveSpellID = function()
             return 16166
@@ -80,7 +71,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 25) -- Elemental: Thunderstorm
+            return HasTalent(51490) -- Elemental: Thunderstorm
         end,
         resolveSpellID = function()
             return 59159
@@ -98,7 +89,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 22) -- Enhancement: Shamanistic Rage
+            return HasTalent(30823) -- Enhancement: Shamanistic Rage
         end,
         resolveSpellID = function()
             return 30823
@@ -116,7 +107,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 26) -- Enhancement: Feral Spirit
+            return HasTalent(51533) -- Enhancement: Feral Spirit
         end,
         resolveSpellID = function()
             return 51533
@@ -134,7 +125,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 12) -- Resto: Nature's Swiftness
+            return HasTalent(16188) -- Resto: Nature's Swiftness
         end,
         resolveSpellID = function()
             return 16188
@@ -152,7 +143,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 18) -- Resto: Tidal Force
+            return HasTalent(55198) -- Resto: Tidal Force
         end,
         resolveSpellID = function()
             return 55198
@@ -171,7 +162,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 26) -- Resto: Riptide
+            return HasTalent(61295) -- Resto: Riptide
         end,
         resolveSpellID = function()
             return 61301
@@ -189,7 +180,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 17) -- Resto: Mana Tide Totem
+            return HasTalent(16190) -- Resto: Mana Tide Totem
         end,
         resolveSpellID = function()
             return 16190
@@ -258,7 +249,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 13) -- Enhancement: Stormstrike
+            return HasTalent(17364) -- Enhancement: Stormstrike
         end,
         resolveSpellID = function()
             return 17364
@@ -276,7 +267,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 19) -- Enhancement: Lava Lash
+            return HasTalent(60103) -- Enhancement: Lava Lash
         end,
         resolveSpellID = function()
             return 60103
@@ -309,7 +300,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 13) -- Elemental: Elemental Focus
+            return HasTalent(16164) -- Elemental: Elemental Focus
         end,
         resolveSpellID = function()
             return 16246
@@ -330,7 +321,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 25) -- Enhancement: Maelstrom Weapon
+            return HasTalent(51528) -- Enhancement: Maelstrom Weapon
         end,
         resolveSpellID = function()
             return 53817
@@ -351,7 +342,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 25) -- Resto: Tidal Waves
+            return HasTalent(51562) -- Resto: Tidal Waves
         end,
         resolveSpellID = function()
             return 53390
@@ -404,7 +395,7 @@ Register({
     auraOwnOnly = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 14) -- Resto: Earth Shield
+            return HasTalent(974) -- Resto: Earth Shield
         end,
         resolveSpellID = function()
             return 49284

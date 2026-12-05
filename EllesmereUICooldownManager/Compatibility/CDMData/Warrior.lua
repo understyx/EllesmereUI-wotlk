@@ -14,19 +14,9 @@ local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
 -- Proc auras generally are not spellbook entries, so IsSpellKnown(auraID)
--- cannot decide whether their talent is learned.  The warrior dump records
--- the stable WotLK talent tab/index for these proc talents, so resolve them
--- directly from the talent tree instead.
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
+-- cannot decide whether their talent is learned. Match the talent by name
+-- instead (ns.CDM_HasTalent), passing the talent's own spell ID.
+local HasTalent = ns.CDM_HasTalent
 
 -- cooldownID Schema: [CD type 1 digit][Class ID 2 digits][Unique ID 3 digits]
 -- These IDs MUST be globally unique across the entire addon.
@@ -360,7 +350,7 @@ C_CooldownViewer.RegisterDefinition({
     class = "WARRIOR",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 17) -- Fury: Flurry
+            return HasTalent(12319) -- Fury: Flurry
         end,
         resolveSpellID = function()
             return 12970
@@ -385,7 +375,7 @@ C_CooldownViewer.RegisterDefinition({
     class = "WARRIOR",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 25) -- Fury: Bloodsurge
+            return HasTalent(46913) -- Fury: Bloodsurge
         end,
         resolveSpellID = function()
             return 46916

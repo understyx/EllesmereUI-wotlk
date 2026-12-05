@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Clean and beautiful visual refreshes for Blizzard UI elements.
 ## Author: Ellesmere
-## Version: 8.6.4-wotlk.20261204
+## Version: 8.6.4-wotlk.20261205
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIBlizzardSkinDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -13,6 +13,7 @@
 EllesmereUIBlizzardSkin.lua
 EllesmereUIBlizzardSkin_MicroMenu.lua
 EllesmereUIBlizzardSkin_DiminishingReturns.lua
+EllesmereUIBlizzardSkin_GearScore.lua
 EllesmereUIBlizzardSkin_CharacterSheet.lua
 EllesmereUIBlizzardSkin_CharacterTabs.lua
 EllesmereUIBlizzardSkin_SocketPanel.lua
@@ -23,6 +24,7 @@ EllesmereUIBlizzardSkin_GroupFinder.lua
 EllesmereUIBlizzardSkin_Toolkit.lua
 EllesmereUIBlizzardSkin_Core.lua
 EllesmereUIBlizzardSkin_Achievements.lua
+EllesmereUIBlizzardSkin_Professions.lua
 
 # Skins
 Skins\Character.lua

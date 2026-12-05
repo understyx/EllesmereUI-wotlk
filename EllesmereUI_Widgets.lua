@@ -89,23 +89,6 @@ local CB = {
 --  scroll position, because relative offsets between parent and child
 --  cancel out any sub-pixel scroll drift.
 -------------------------------------------------------------------------------
-local function GetPanelEffectiveScale()
-    local mf = EllesmereUI._mainFrame
-    if mf then return mf:GetEffectiveScale() end
-    -- Fallback before mainFrame exists
-    local physW = (GetPhysicalScreenSize())
-    local baseScale = GetScreenWidth() / physW
-    local userScale = (EllesmereUIDB and EllesmereUIDB.panelScale) or 1.0
-    return baseScale * userScale
-end
-
-local function PixelsToPanel(px, es)
-    -- Convert a physical pixel count to panel coordinate units,
-    -- snapped so it maps to exactly that many physical pixels.
-    local RealPP = EllesmereUI.PP
-    local onePixel = RealPP.perfect / es
-    return px * onePixel
-end
 
 
 
@@ -555,10 +538,6 @@ local function DDResolveLabel(values, order, curKey)
         if smName then return smName end
     end
     return tostring(curKey)
-end
-local function DDFont(v)
-    if type(v) == "table" then return v.font end
-    return nil
 end
 
 local function IsDividerKey(key)
@@ -1928,21 +1907,6 @@ accentFadeTicker:SetScript("OnUpdate", function(self, elapsed)
         for i = 1, #EllesmereUI._widgetRefreshList do EllesmereUI._widgetRefreshList[i]() end
     end
 end)
-
---- Internal: apply accent with animated transition (for theme switches)
-local function ApplyAccentAnimated(r, g, b)
-    -- Save starting color
-    accentFadeFrom.r, accentFadeFrom.g, accentFadeFrom.b = ELLESMERE_GREEN.r, ELLESMERE_GREEN.g, ELLESMERE_GREEN.b
-    accentFadeTo.r, accentFadeTo.g, accentFadeTo.b = r, g, b
-    accentFadeProgress = 0
-    accentRefreshAccum = 0
-
-    -- Invalidate cached popups so they rebuild with new accent
-    EllesmereUI._InvalidateConfirmPopup()
-
-    -- Start the transition -- OnUpdate will lerp ELLESMERE_GREEN and refresh widgets each tick
-    accentFadeTicker:Show()
-end
 
 --- Internal: apply accent instantly (for color picker dragging, resets, etc.)
 local function ApplyAccentLive(r, g, b)

@@ -922,6 +922,20 @@ initFrame:SetScript("OnEvent", function(self)
         );  y = y - h
         AttachDisabledOverlay(enchGemRow)
 
+        local gearScoreRow
+        gearScoreRow, h = W:DualRow(parent, y,
+            { type="toggle", text="Show GearScore",
+              tooltip="Show your GearScore (GearScoreLite formula) above your item level. Both are coloured by gear level: white at 187, green at 200, purple at 270, orange at 280.",
+              getValue=function() return not EllesmereUIDB or EllesmereUIDB.charSheetShowGearScore ~= false end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.charSheetShowGearScore = v
+                  if EllesmereUI._updatePvpIlvlDisplay then EllesmereUI._updatePvpIlvlDisplay() end
+              end },
+            { type="label", text="" }
+        );  y = y - h
+        AttachDisabledOverlay(gearScoreRow)
+
         -- Inline cog on the Enchants toggle: "Show Enchant Names". Disabled
         -- (grayed, non-interactive) while Enchants are hidden, since the name
         -- only replaces the enchant icon when enchants are shown.
@@ -1163,7 +1177,18 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUI._refreshInspectItemLevelVisibility()
                   end
               end },
-            {}
+            { type="toggle", text="Show GearScore",
+              tooltip="Show the inspected player's GearScore (GearScoreLite formula) under their weapons, coloured by gear level.",
+              getValue=function()
+                  return not EllesmereUIDB or EllesmereUIDB.inspectShowGearScore ~= false
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.inspectShowGearScore = v
+                  if EllesmereUI._refreshInspectGearScore then
+                      EllesmereUI._refreshInspectGearScore()
+                  end
+              end }
         );  y = y - h
 
         do
@@ -1550,7 +1575,7 @@ initFrame:SetScript("OnEvent", function(self)
         {
             key   = "professions",
             title = "Profession Crafting",
-            desc  = "The profession crafting window: recipe list, schematic, and specializations.",
+            desc  = "Replaces the profession window with an Ellesmere-built one: searchable recipe list, favorites, reagents and craft controls.",
             reloadMsg = "Changing the Profession Crafting reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
             setEnabled = function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -2364,7 +2389,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.lootToastQualityStrip = nil
                 EllesmereUIDB.reskinMicroMenu = nil
                 EllesmereUIDB.reskinProfessions = nil
-                EllesmereUIDB.reskinProfessions = nil
                 EllesmereUIDB.reskinWorldMap = nil
                 EllesmereUIDB.reskinDressUp = nil
                 EllesmereUIDB.reskinMerchant = nil
@@ -2372,7 +2396,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinMacros = nil
                 EllesmereUIDB.reskinSettings = nil
                 EllesmereUIDB.reskinAddonList = nil
-                EllesmereUIDB.reskinCraftOrders = nil
                 EllesmereUIDB.reskinTrainer = nil
                 EllesmereUIDB.reskinGossip = nil
                 EllesmereUIDB.reskinQuest = nil
@@ -2380,6 +2403,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.lfgRememberRoles = nil
                 EllesmereUIDB.lfgSavedRoles = nil
                 EllesmereUIDB.showPvpItemLevel = nil
+                EllesmereUIDB.charSheetShowGearScore = nil
                 EllesmereUIDB.flyoutItemLevels = nil
                 EllesmereUIDB.statCategoryColors = nil
                 EllesmereUIDB.statSectionsOrder = nil

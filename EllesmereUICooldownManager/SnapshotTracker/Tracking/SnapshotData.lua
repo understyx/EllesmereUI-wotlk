@@ -8,12 +8,93 @@ ns.SnapshotTracker.SnapshotTracker = SnapshotTracker
 -- Localize globals needed by data tables
 local GetLocale = GetLocale
 
-local function GetNumSetItemsEquipped(setId)
-    if WeakAuras and WeakAuras.GetNumSetItemsEquipped then
-        return WeakAuras.GetNumSetItemsEquipped(setId)
+-- ==========================================================
+-- SET BONUS DETECTION
+-- ==========================================================
+-- 3.3.5 GetItemInfo has no set ID, and every tier came in several item-level
+-- and faction versions, so item-ID lists are fragile. Active set bonuses are
+-- detected from the equipped tier pieces' tooltips instead: an active bonus
+-- line reads ITEM_SET_BONUS ("Set: %s") followed by the bonus spell's own
+-- description, which the client renders identically in every locale.
+local TIER_SLOTS = { 1, 3, 5, 7, 10 } -- head, shoulder, chest, legs, hands
+local scanTip
+local setBonusCache = {}   -- bonusSpellID -> boolean
+local setItemCache = {}    -- item-ID list table -> equipped count
+
+local function GetScanTooltip()
+    if not scanTip then
+        scanTip = CreateFrame("GameTooltip", "EUISnapshotScanTooltip", nil, "GameTooltipTemplate")
+        scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
     end
-    return 0
+    scanTip:ClearLines()
+    scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+    return scanTip
 end
+
+local function GetSpellDescription(spellID)
+    local tip = GetScanTooltip()
+    tip:SetHyperlink("spell:" .. spellID)
+    local n = tip:NumLines() or 0
+    local line = n > 1 and _G["EUISnapshotScanTooltipTextLeft" .. n]
+    return line and line:GetText() or nil
+end
+
+local function ScanSetBonus(bonusSpellID)
+    local desc = GetSpellDescription(bonusSpellID)
+    local prefix = ITEM_SET_BONUS and ITEM_SET_BONUS:match("^(.-)%%s")
+    if not desc or not prefix then return false end
+    local wanted = prefix .. desc
+    for _, slot in ipairs(TIER_SLOTS) do
+        if GetInventoryItemLink("player", slot) then
+            local tip = GetScanTooltip()
+            tip:SetInventoryItem("player", slot)
+            for i = 1, tip:NumLines() or 0 do
+                local line = _G["EUISnapshotScanTooltipTextLeft" .. i]
+                if line and line:GetText() == wanted then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+--- True when the set bonus granting bonusSpellID is currently active.
+local function HasSetBonus(bonusSpellID)
+    local cached = setBonusCache[bonusSpellID]
+    if cached == nil then
+        cached = ScanSetBonus(bonusSpellID)
+        setBonusCache[bonusSpellID] = cached
+    end
+    return cached
+end
+
+--- Number of equipped items from a fixed item-ID list (single-version sets).
+local function CountEquippedItems(itemIDs)
+    local cached = setItemCache[itemIDs]
+    if cached then return cached end
+    local wanted = {}
+    for _, id in ipairs(itemIDs) do wanted[id] = true end
+    local count = 0
+    for slot = 1, 19 do
+        local link = GetInventoryItemLink("player", slot)
+        local id = link and tonumber(link:match("item:(%d+)"))
+        if id and wanted[id] then count = count + 1 end
+    end
+    setItemCache[itemIDs] = count
+    return count
+end
+
+local gearWatcher = CreateFrame("Frame")
+gearWatcher:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+gearWatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+gearWatcher:SetScript("OnEvent", function()
+    wipe(setBonusCache)
+    wipe(setItemCache)
+end)
+
+local T3_WARLOCK_ITEMS = { 22504, 22505, 22506, 22507, 22508, 22509, 22510, 22511, 23063 } -- Plagueheart Raiment
+local T5_WARLOCK_ITEMS = { 30211, 30212, 30213, 30214, 30215 }                             -- Corruptor Raiment
 
 -- ==========================================================
 -- CLASS-SPECIFIC DATA TABLES
@@ -69,30 +150,30 @@ local critSchools = {
     HUNTER  = 4,
 }
 
--- Talent-based crit chance bonuses. Key = tab*100 + talentIndex, value = % per rank.
+-- Talent-based crit chance bonuses. Key = talent spell ID (matched by name), value = % per rank.
 local critChanceTalents = {
     WARLOCK = {
-        [116] = 3, -- Malediction
+        [32477] = 3, -- Malediction
     },
     PRIEST = {
-        [319] = 3, -- Mind Melt
+        [14910] = 3, -- Mind Melt
     },
 }
 
 -- Set-bonus crit chance
 local critChanceSetBonuses = {
     WARLOCK = {
-        function() return GetNumSetItemsEquipped(884) >= 2 and 5 or nil end, -- T10 2set
+        function() return HasSetBonus(70839) and 5 or nil end, -- T10 2set
     },
     PRIEST = {
-        function() return GetNumSetItemsEquipped(886) >= 2 and 5 or nil end, -- T10 2set
+        function() return HasSetBonus(70800) and 5 or nil end, -- T10 2set
     },
 }
 
--- Talents that enable periodic crit damage bonus. Key = tab*100+index, value = bonus per rank.
+-- Talents that enable periodic crit damage bonus. Key = talent spell ID (matched by name), value = bonus per rank.
 local critModDamageBonusTalents = {
     WARLOCK = {
-        [128] = 2, -- Affliction periodic-crit talent
+        [58435] = 2, -- Pandemic (Affliction periodic-crit talent)
     },
 }
 
@@ -103,12 +184,9 @@ local critModDamageBonusBuffs = {
     },
 }
 
--- Set bonuses that enable periodic crit damage bonus
-local critModDamageBonusSetBonuses = {
-    HUNTER = {
-        function() return GetNumSetItemsEquipped(859) >= 2 and 2 or nil end, -- T9 2set
-    },
-}
+-- Set bonuses that enable periodic crit damage bonus. (Hunter T9 2set is a
+-- per-spell rule for Serpent Sting; see dotCritRules.)
+local critModDamageBonusSetBonuses = {}
 
 -- Buffs that multiply the crit damage value itself
 local critModBuffs = {
@@ -137,6 +215,34 @@ local critChanceEnemyDebuffs = {
     [30708] = { value = 3, group = "allCrit" },   -- Totem of Wrath
 }
 
+-- Per-DoT crit rules. By default a class's DoTs use the class-wide spell crit
+-- tables above. A rule overrides that for specific DoTs (keyed by any rank's
+-- spell ID, resolved to the localized aura name):
+--   kind     "melee" / "ranged": physical crit chance and 200% crit damage.
+--   canCrit  returns true when the DoT is currently able to crit.
+local GetTalentRank = ns.CDM_GetTalentRank
+local dotCritRules = {
+    DRUID = {
+        { -- Primal Gore: Rip and Lacerate periodic damage can crit.
+            spellIDs = { 1079, 33745 },
+            kind = "melee",
+            canCrit = function() return GetTalentRank(63503) > 0 end,
+        },
+        { -- T10 feral 4set: Rake periodic damage can crit.
+            spellIDs = { 1822 },
+            kind = "melee",
+            canCrit = function() return HasSetBonus(70726) end,
+        },
+    },
+    HUNTER = {
+        { -- T9 2set: Serpent Sting periodic damage can crit.
+            spellIDs = { 1978 },
+            kind = "ranged",
+            canCrit = function() return HasSetBonus(67150) end,
+        },
+    },
+}
+
 -- Export section 1 data tables
 SnapshotTracker._TARGET_UNIT = TARGET_UNIT
 SnapshotTracker._noRecalcOnRefresh = noRecalcOnRefresh
@@ -150,6 +256,7 @@ SnapshotTracker._critModDamageBonusSetBonuses = critModDamageBonusSetBonuses
 SnapshotTracker._critModBuffs = critModBuffs
 SnapshotTracker._critModMetaGems = critModMetaGems
 SnapshotTracker._critChanceEnemyDebuffs = critChanceEnemyDebuffs
+SnapshotTracker._dotCritRules = dotCritRules
 
 
 -- Player buff damage modifiers (class-specific)
@@ -180,19 +287,19 @@ local damageModDebuffs = {
 -- Talent damage modifiers
 local damageModTalents = {
     HUNTER = {
-        [208] = 0.1, -- Improved Stings
+        [19464] = 0.1, -- Improved Stings
     },
 }
 
 -- Set-bonus damage modifiers
 local damageModSetBonuses = {
     WARLOCK = {
-        function() return GetNumSetItemsEquipped(529) >= 4 and 0.12 or nil end, -- T3 4set
-        function() return GetNumSetItemsEquipped(646) >= 4 and 0.05 or nil end, -- T5 4set
-        function() return GetNumSetItemsEquipped(846) >= 4 and 0.1 or nil end,  -- T9 4set
+        function() return CountEquippedItems(T3_WARLOCK_ITEMS) >= 4 and 0.12 or nil end, -- T3 4set
+        function() return CountEquippedItems(T5_WARLOCK_ITEMS) >= 4 and 0.05 or nil end, -- T5 4set
+        function() return HasSetBonus(67231) and 0.1 or nil end,  -- T9 4set
     },
     HUNTER = {
-        function() return GetNumSetItemsEquipped(838) >= 2 and 0.1 or nil end, -- T8 2set
+        function() return HasSetBonus(64854) and 0.1 or nil end, -- T8 2set
     },
 }
 
@@ -211,14 +318,14 @@ local damageModWeaponEnchants = {
 -- Execute-range talent damage modifiers
 local damageModExecuteTalents = {
     WARLOCK = {
-        [123] = 0.04, -- Death's Embrace
+        [47198] = 0.04, -- Death's Embrace
     },
 }
 
 -- Tracking talent damage modifiers (Hunter)
 local damageModTrackingTalents = {
     HUNTER = {
-        [314] = 0.01, -- Improved Tracking
+        [52783] = 0.01, -- Improved Tracking
     },
 }
 

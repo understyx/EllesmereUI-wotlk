@@ -20,7 +20,11 @@ local UnitHealthMax = UnitHealthMax
 local UnitDamage = UnitDamage
 local UnitCreatureType = UnitCreatureType
 local GetSpellCritChance = GetSpellCritChance
-local GetTalentInfo = GetTalentInfo
+local GetCritChance = GetCritChance
+local GetRangedCritChance = GetRangedCritChance
+local GetSpellInfo = GetSpellInfo
+-- Talents are matched by name (GetTalentInfo indices are not stable on 3.3.5).
+local GetTalentRank = ns.CDM_GetTalentRank
 local GetWeaponEnchantInfo = GetWeaponEnchantInfo
 local GetInventoryItemLink = GetInventoryItemLink
 local INVSLOT_HEAD = INVSLOT_HEAD
@@ -40,6 +44,7 @@ local critModDamageBonusSetBonuses             = SnapshotTracker._critModDamageB
 local critModBuffs                             = SnapshotTracker._critModBuffs
 local critModMetaGems                          = SnapshotTracker._critModMetaGems
 local critChanceEnemyDebuffs                   = SnapshotTracker._critChanceEnemyDebuffs
+local dotCritRules                             = SnapshotTracker._dotCritRules
 local damageModBuffs                           = SnapshotTracker._damageModBuffs
 local damageModDebuffs                         = SnapshotTracker._damageModDebuffs
 local damageModTalents                         = SnapshotTracker._damageModTalents
@@ -57,20 +62,45 @@ ns.SnapshotTracker.SnapshotCalc = SnapshotCalc
 -- CALCULATION: CRIT CHANCE
 -- ==========================================================
 
---- Returns the player's effective spell crit chance including talents,
---- and target debuffs.
---- @param playerClass  string  WoW class token (e.g. "MAGE")
-function SnapshotCalc.CalcCritChance(playerClass)
-    local baseCrit = GetSpellCritChance(critSchools[playerClass] or 1)
-    local now = GetTime()
+-- Localized aura name -> rule, built once per class on first use.
+local ruleByName, ruleClass
 
-    -- Talent-based crit (only one class-specific talent applies)
+--- Returns the per-DoT crit rule for spellName, or nil for the class default
+--- (class-wide spell crit tables).
+function SnapshotCalc.GetCritRule(playerClass, spellName)
+    if ruleClass ~= playerClass then
+        ruleByName, ruleClass = {}, playerClass
+        for _, rule in ipairs(dotCritRules[playerClass] or {}) do
+            for _, id in ipairs(rule.spellIDs) do
+                local name = GetSpellInfo(id)
+                if name then ruleByName[name] = rule end
+            end
+        end
+    end
+    return spellName and ruleByName[spellName] or nil
+end
+
+--- Returns the player's effective crit chance for a DoT, including talents,
+--- set bonuses and target debuffs.
+--- @param playerClass  string  WoW class token (e.g. "MAGE")
+--- @param rule         table|nil  per-DoT crit rule (nil = class spell crit)
+function SnapshotCalc.CalcCritChance(playerClass, rule)
+    local physical = rule and (rule.kind == "melee" or rule.kind == "ranged")
+    local baseCrit
+    if rule and rule.kind == "melee" then
+        baseCrit = GetCritChance()
+    elseif rule and rule.kind == "ranged" then
+        baseCrit = GetRangedCritChance()
+    else
+        baseCrit = GetSpellCritChance(critSchools[playerClass] or 1)
+    end
+
+    -- Talent-based crit (only one class-specific talent applies). These are
+    -- spell-DoT talents, so physical rules skip them.
     local talentCrit = 0
-    for indices, val in pairs(critChanceTalents[playerClass] or {}) do
-        local talentIndex = indices % 100
-        local tab = (indices - talentIndex) / 100
-        local _, _, _, _, rank = GetTalentInfo(tab, talentIndex)
-        if rank and rank > 0 then
+    for talentSpellID, val in pairs(not physical and critChanceTalents[playerClass] or {}) do
+        local rank = GetTalentRank(talentSpellID)
+        if rank > 0 then
             talentCrit = val * rank
             break -- only one talent applies per class
         end
@@ -96,7 +126,8 @@ function SnapshotCalc.CalcCritChance(playerClass)
         if not name then break end
 
         local debuff = critChanceEnemyDebuffs[spellId]
-        if debuff then
+        -- Spell-only crit debuffs (Winter's Chill etc.) skip physical DoTs.
+        if debuff and not (physical and debuff.group == "spellCrit") then
             local stacks = count or 0
             if stacks == 0 then stacks = 1 end
             local value = debuff.value * stacks
@@ -113,7 +144,7 @@ function SnapshotCalc.CalcCritChance(playerClass)
 
     -- Set-bonus crit
     local critSet = 0
-    for _, func in ipairs(critChanceSetBonuses[playerClass] or {}) do
+    for _, func in ipairs(not physical and critChanceSetBonuses[playerClass] or {}) do
         local val = func()
         if val then critSet = critSet + val end
     end
@@ -125,18 +156,25 @@ end
 -- CALCULATION: CRIT DAMAGE MULTIPLIER
 -- ==========================================================
 
---- Returns the periodic crit damage bonus multiplier for the player's class.
+--- Returns the extra damage a periodic crit adds (0 when the DoT cannot crit).
 --- @param playerClass  string  WoW class token
-function SnapshotCalc.CalcCritDamage(playerClass)
+--- @param rule         table|nil  per-DoT crit rule (nil = class spell crit)
+function SnapshotCalc.CalcCritDamage(playerClass, rule)
     local critDamageBonus = 0
     local critDamage = 1.5
 
+    if rule then
+        if not rule.canCrit() then return 0 end
+        -- Physical crits deal 200%: express that as a doubled 50% bonus so
+        -- the shared meta-gem / buff multipliers below apply unchanged.
+        critDamage = 2
+        critDamageBonus = 1
+    end
+
     -- Talent-based periodic crit damage bonus (only one per class)
-    for indices, val in pairs(critModDamageBonusTalents[playerClass] or {}) do
-        local talentIndex = indices % 100
-        local tab = (indices - talentIndex) / 100
-        local _, _, _, _, rank = GetTalentInfo(tab, talentIndex)
-        if rank and rank > 0 then
+    for talentSpellID, val in pairs(not rule and critModDamageBonusTalents[playerClass] or {}) do
+        local rank = GetTalentRank(talentSpellID)
+        if rank > 0 then
             critDamageBonus = val * rank
             break -- only one talent applies per class
         end
@@ -278,11 +316,9 @@ function SnapshotCalc.CalcDamageMod(playerClass)
     end
 
     -- Talent modifiers
-    for indices, val in pairs(damageModTalents[playerClass] or {}) do
-        local talentIndex = indices % 100
-        local tab = (indices - talentIndex) / 100
-        local _, _, _, _, rank = GetTalentInfo(tab, talentIndex)
-        if rank and rank > 0 then
+    for talentSpellID, val in pairs(damageModTalents[playerClass] or {}) do
+        local rank = GetTalentRank(talentSpellID)
+        if rank > 0 then
             damageMod = damageMod * (1 + val * rank)
             break
         end
@@ -303,11 +339,9 @@ function SnapshotCalc.CalcDamageMod(playerClass)
     end
 
     -- Execute-range talent modifiers
-    for indices, val in pairs(damageModExecuteTalents[playerClass] or {}) do
-        local talentIndex = indices % 100
-        local tab = (indices - talentIndex) / 100
-        local _, _, _, _, rank = GetTalentInfo(tab, talentIndex)
-        if rank and rank > 0 then
+    for talentSpellID, val in pairs(damageModExecuteTalents[playerClass] or {}) do
+        local rank = GetTalentRank(talentSpellID)
+        if rank > 0 then
             local maxHP = UnitHealthMax(TARGET_UNIT)
             if maxHP and maxHP > 0 and UnitHealth(TARGET_UNIT) / maxHP <= 0.35 then
                 damageMod = damageMod * (1 + val * rank)
@@ -317,11 +351,9 @@ function SnapshotCalc.CalcDamageMod(playerClass)
     end
 
     -- Tracking talent modifiers (Hunter)
-    for indices, val in pairs(damageModTrackingTalents[playerClass] or {}) do
-        local talentIndex = indices % 100
-        local tab = (indices - talentIndex) / 100
-        local _, _, _, _, rank = GetTalentInfo(tab, talentIndex)
-        if rank and rank > 0 then
+    for talentSpellID, val in pairs(damageModTrackingTalents[playerClass] or {}) do
+        local rank = GetTalentRank(talentSpellID)
+        if rank > 0 then
             if SnapshotCalc.IsTrackingTarget() then
                 damageMod = damageMod * (1 + val * rank)
             end

@@ -1478,26 +1478,6 @@ local function SkinCharacterSheet()
         wipe(self._shows); wipe(self._hides)
     end)
 
-    local function SafeShow(element)
-        if not element then return end
-        if InCombatLockdown() then
-            _deferredVisibility._shows[#_deferredVisibility._shows + 1] = element
-            _deferredVisibility:RegisterEvent("PLAYER_REGEN_ENABLED")
-        else
-            element:Show()
-        end
-    end
-
-    local function SafeHide(element)
-        if not element then return end
-        if InCombatLockdown() then
-            _deferredVisibility._hides[#_deferredVisibility._hides + 1] = element
-            _deferredVisibility:RegisterEvent("PLAYER_REGEN_ENABLED")
-        else
-            element:Hide()
-        end
-    end
-
     -- Tab visibility dispatcher. We hook each sub-pane's OnShow rather than
     -- intercept PanelTemplates_SetTab -- Blizzard drives visibility, we react.
     --
@@ -1559,6 +1539,13 @@ local function SkinCharacterSheet()
         if GetFFD(frame).modelBgFrame     then if isCharacterTab then GetFFD(frame).modelBgFrame:Show() else GetFFD(frame).modelBgFrame:Hide() end     end
         if GetFFD(frame).statsPanel       then if isCharacterTab then GetFFD(frame).statsPanel:Show() else GetFFD(frame).statsPanel:Hide() end       end
         if GetFFD(frame).iLvlText         then if isCharacterTab then GetFFD(frame).iLvlText:Show() else GetFFD(frame).iLvlText:Hide() end         end
+        if GetFFD(frame).gsText then
+            local showGS = isCharacterTab and EllesmereUI.GearScore and (not EllesmereUIDB or EllesmereUIDB.charSheetShowGearScore ~= false)
+            if showGS then GetFFD(frame).gsText:Show() else GetFFD(frame).gsText:Hide() end
+            if GetFFD(frame).gsDivider then
+                if showGS then GetFFD(frame).gsDivider:Show() else GetFFD(frame).gsDivider:Hide() end
+            end
+        end
         if GetFFD(frame).sidebarBgFrame   then if isCharacterTab then GetFFD(frame).sidebarBgFrame:Show() else GetFFD(frame).sidebarBgFrame:Hide() end   end
         if GetFFD(frame).scrollFrame      then if isCharacterTab then GetFFD(frame).scrollFrame:Show() else GetFFD(frame).scrollFrame:Hide() end      end
         if GetFFD(frame).scrollBar        then if isCharacterTab then GetFFD(frame).scrollBar:Show() else GetFFD(frame).scrollBar:Hide() end        end
@@ -2105,13 +2092,35 @@ local function SkinCharacterSheet()
         return deduped
     end
 
-    -- Itemlevel display: sits just below the 3 tab buttons, inside the panel.
+    -- GearScore and item level sit just below the 3 tab buttons, inside the
+    -- panel: GearScore, a short divider, then item level. Both are coloured by
+    -- EllesmereUI.GearScore's shared item level gradient, not the theme accent.
+    local HEADER_TOP = 25 + 3  -- buttonHeight(25) + 3 gap
+    local GS_LINE_H = 24       -- GearScore text (18) + divider with 3px gaps
+    local function ShowGearScore()
+        return EllesmereUI.GearScore and (not EllesmereUIDB or EllesmereUIDB.charSheetShowGearScore ~= false)
+    end
+
+    local gsText = statsPanel:CreateFontString(nil, "OVERLAY")
+    ApplySharedType(gsText, "title")
+    gsText:SetPoint("TOP", statsPanel, "TOP", 0, -HEADER_TOP)
+    gsText:Hide()
+    GetFFD(frame).gsText = gsText
+
+    local gsDivider = statsPanel:CreateTexture(nil, "OVERLAY")
+    gsDivider:SetTexture(1, 1, 1, 0.25)
+    gsDivider:SetSize(36, 1)
+    gsDivider:Hide()
+    GetFFD(frame).gsDivider = gsDivider
+
     local iLvlText = statsPanel:CreateFontString(nil, "OVERLAY")
     ApplySharedType(iLvlText, "title")
-    iLvlText:SetPoint("TOP", statsPanel, "TOP", 0, -(25 + 3))  -- buttonHeight(25) + 3 gap
-    if _G.EllesmereUIBlizzardSkin and _G.EllesmereUIBlizzardSkin.ApplyRetailAccent then
-        _G.EllesmereUIBlizzardSkin:ApplyRetailAccent(iLvlText)
+    local function AnchorItemLevelText()
+        iLvlText:ClearAllPoints()
+        iLvlText:SetPoint("TOP", statsPanel, "TOP", 0, -(HEADER_TOP + (ShowGearScore() and GS_LINE_H or 0)))
     end
+    AnchorItemLevelText()
+    gsDivider:SetPoint("BOTTOM", iLvlText, "TOP", 0, 3)
     GetFFD(frame).iLvlText = iLvlText  -- Store for tab visibility control
 
     -- PvP Item Level: sits directly below the iLvl text when enabled.
@@ -2200,8 +2209,25 @@ local function SkinCharacterSheet()
             iLvlText:SetText(avgEquippedFormatted)
         end
 
-        -- Update PvP Item Level if option is enabled
         local isCharTab = PaperDollFrame and PaperDollFrame:IsShown()
+        local GS = EllesmereUI.GearScore
+        if GS then
+            iLvlText:SetTextColor(GS.GetItemLevelColor(avgItemLevelEquipped))
+        else
+            iLvlText:SetTextColor(1, 1, 1, 1)
+        end
+        AnchorItemLevelText()
+        if ShowGearScore() then
+            local score = GS.GetUnitScore("player")
+            gsText:SetText(score)
+            gsText:SetTextColor(GS.GetColor(score))
+            if isCharTab then gsText:Show(); gsDivider:Show() else gsText:Hide(); gsDivider:Hide() end
+        else
+            gsText:Hide()
+            gsDivider:Hide()
+        end
+
+        -- Update PvP Item Level if option is enabled
         local showPvP = EllesmereUIDB and EllesmereUIDB.showPvpItemLevel
         if showPvP and avgItemLevelPvP and avgItemLevelPvP > 0 and GetFFD(frame).pvpIlvlText then
             GetFFD(frame).pvpIlvlText:SetText(format("PvP iLvl: |cff00cc66%d|r", math.floor(avgItemLevelPvP)))
@@ -2260,7 +2286,7 @@ local function SkinCharacterSheet()
     end)
     UpdateItemLevelDisplay()
 
-    -- Store callback for PvP item-level option changes.
+    -- Store callback for PvP item-level and GearScore option changes.
     EllesmereUI._updatePvpIlvlDisplay = function()
         UpdateItemLevelDisplay()
         if EllesmereUI._updateScrollHeaderOffset then
@@ -2443,6 +2469,7 @@ local function SkinCharacterSheet()
         end
         local h = HEADER_H
         if showPvP then h = h + 16 end
+        if ShowGearScore() then h = h + GS_LINE_H end
         scrollFrame:ClearAllPoints()
         scrollFrame:SetPoint("TOPLEFT",     statsPanel, "TOPLEFT",     0,  -h)
         scrollFrame:SetPoint("BOTTOMRIGHT", statsPanel, "BOTTOMRIGHT", -12, 2)
@@ -2462,24 +2489,6 @@ local function SkinCharacterSheet()
             end
         end
         return 0
-    end
-
-    -- Crest maximum values (per season)
-    local crestMaxValues = {
-        [3347] = 400,  -- Myth
-        [3345] = 400,  -- Hero
-        [3343] = 700,  -- Champion
-        [3341] = 700,  -- Veteran
-        [3383] = 700,  -- Adventurer
-    }
-
-    -- Helper function to get crest maximum value (now using API to get seasonal max)
-    local function GetCrestMaxValue(currencyID)
-        local currencyInfo = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(currencyID)
-        if currencyInfo and currencyInfo.maxQuantity then
-            return currencyInfo.maxQuantity
-        end
-        return crestMaxValues[currencyID] or 3000  -- Fallback to hardcoded values if API fails
     end
 
     -- Check if a stat should be shown based on class/spec conditions
@@ -5540,75 +5549,6 @@ local function SkinCharacterSheet()
         and not (_G.SkillFrame and _G.SkillFrame:IsShown())
         and not (_G.TokenFrame and _G.TokenFrame:IsShown())
     ApplyTabVisibility(isCharTab)
-end
-
--- Get item rarity color from link
-local function GetRarityColorFromLink(itemLink)
-    if not itemLink then
-        return 0.9, 0.9, 0.9, 1  -- Default gray
-    end
-
-    local itemRarity = select(3, GetItemInfo(itemLink))
-    if not itemRarity then
-        return 0.9, 0.9, 0.9, 1
-    end
-
-    -- WoW standard rarity colors
-    local rarityColors = {
-        [0] = { 0.62, 0.62, 0.62 },  -- Poor
-        [1] = { 1, 1, 1 },            -- Common
-        [2] = { 0.12, 1, 0 },         -- Uncommon
-        [3] = { 0, 0.44, 0.87 },      -- Rare
-        [4] = { 0.64, 0.21, 0.93 },   -- Epic
-        [5] = { 1, 0.5, 0 },          -- Legendary
-        [6] = { 0.9, 0.8, 0.5 },      -- Artifact
-        [7] = { 0.9, 0.8, 0.5 },      -- Heirloom
-    }
-
-    local color = rarityColors[itemRarity] or rarityColors[1]
-    return color[1], color[2], color[3], 1
-end
-
--- Style a character slot with rarity-based border
-local function SkinCharacterSlot(slotName, slotID)
-    local slot = _G[slotName]
-    if not slot or GetFFD(slot).skinned then return end
-    GetFFD(slot).skinned = true
-
-    -- Hide Blizzard IconBorder
-    if slot.IconBorder then
-        slot.IconBorder:Hide()
-    end
-
-    -- Adjust IconTexture
-    local iconTexture = _G[slotName .. "IconTexture"]
-    if iconTexture then
-        iconTexture:SetTexCoord(unpack(_G.EllesmereUIBlizzardSkin.TexCoords))
-    end
-
-    -- Test: Hide CharacterHandsSlot completely
-    if slotName == "CharacterHandsSlot" then
-        slot:Hide()
-    end
-
-    -- Hide NormalTexture
-    local normalTexture = _G[slotName .. "NormalTexture"]
-    if normalTexture then
-        normalTexture:Hide()
-    end
-
-    -- EUI-style background for the slot
-    local slotBg = slot:CreateTexture(nil, "BACKGROUND", nil, -5)
-    slotBg:SetAllPoints(slot)
-    SetTokenTexture(slotBg, "input")
-    GetFFD(slot).slotBg = slotBg
-
-    -- Create custom border on the slot using PP.CreateBorder
-    if EllesmereUI and EllesmereUI.PanelPP then
-        local border = EllesmereUI.Style.Tokens.colors.border
-        EllesmereUI.PanelPP.CreateBorder(slot, border[1], border[2], border[3], border[4],
-            EllesmereUI.Style.Tokens.border.width, "OVERLAY", 7)
-    end
 end
 
 -- Main function to apply themed character sheet

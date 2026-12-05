@@ -357,14 +357,14 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
     end
     ilvlColor = ilvlColor or { r = 1, g = 1, b = 1 }
 
-    -- Item level label (font size matches CharacterSheet)
-    if itemLink and not GetFFD(slot).iLvlText and not skipLabels then
-        local ilvl = select(4, GetItemInfo(itemLink))
-        if ilvl and ilvl > 0 then
-            local itemLevelSize = EllesmereUIDB and EllesmereUIDB.charSheetItemLevelSize or 11
-            local ilvlText = textOverlayFrame:CreateFontString(nil, "OVERLAY")
-            ilvlText:SetFont(fontPath, itemLevelSize, "")
-            ilvlText:SetTextColor(1, 1, 1, 0.8)
+    -- Item level label (font size matches CharacterSheet). The label is
+    -- created once and rewritten on every call: the same slot frames are reused
+    -- for each inspected player, so a stale value must be cleared, not kept.
+    local ilvl = itemLink and not skipLabels and select(4, GetItemInfo(itemLink))
+    local ilvlText = GetFFD(slot).iLvlText
+    if ilvl and ilvl > 0 then
+        if not ilvlText then
+            ilvlText = textOverlayFrame:CreateFontString(nil, "OVERLAY")
             ilvlText:SetJustifyH("CENTER")
 
             -- MH/OH stack above the slot (anchored at the end of this
@@ -379,11 +379,18 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
                 ilvlText:SetPoint("CENTER", slot, "RIGHT", 15, 10)
             end
 
-            ilvlText:SetText(ilvl)
-            ilvlText:SetTextColor(ilvlColor.r, ilvlColor.g, ilvlColor.b, 0.9)
-
             GetFFD(slot).iLvlText = ilvlText
         end
+
+        local itemLevelSize = EllesmereUIDB and EllesmereUIDB.charSheetItemLevelSize or 11
+        ilvlText:SetFont(fontPath, itemLevelSize, "")
+        ilvlText:SetText(ilvl)
+        ilvlText:SetTextColor(ilvlColor.r, ilvlColor.g, ilvlColor.b, 0.9)
+        GetFFD(slot).hasIlvl = true
+    elseif ilvlText then
+        ilvlText:SetText("")
+        ilvlText:Hide()
+        GetFFD(slot).hasIlvl = false
     end
 
     -- Enchant label (font size matches CharacterSheet)
@@ -482,11 +489,11 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
             end)
             hoverFrame:Show()
         else
-            if enchantLabel then enchantLabel:Hide() end
+            if enchantLabel then enchantLabel:SetText(""); enchantLabel:Hide() end
             if GetFFD(slot).enchantHoverFrame then GetFFD(slot).enchantHoverFrame:Hide() end
         end
     else
-        if enchantLabel then enchantLabel:Hide() end
+        if enchantLabel then enchantLabel:SetText(""); enchantLabel:Hide() end
         if GetFFD(slot).enchantHoverFrame then GetFFD(slot).enchantHoverFrame:Hide() end
     end
 
@@ -503,6 +510,69 @@ local function EUI_UpdateSlotStyle(slotName, slotID, textOverlayFrame, isRightCo
             ilvlText:SetPoint("BOTTOM" .. pt, slot, "TOP" .. pt, 0, 2)
         end
     end
+end
+
+-- GearScore row under the weapon slots (EllesmereUIBlizzardSkin_GearScore).
+local function InspectGearScoreEnabled()
+    return EllesmereUI.GearScore and (not EllesmereUIDB or EllesmereUIDB.inspectShowGearScore ~= false)
+end
+
+local gsRetry = { guid = nil, count = 0, pending = false }
+local GS_MAX_RETRIES = 6
+
+local UpdateInspectGearScore
+UpdateInspectGearScore = function()
+    local frame = InspectFrame
+    local fs = frame and GetFFD(frame).gsText
+    if not fs then return end
+    local unit = frame.unit
+    if not InspectGearScoreEnabled() or not unit or not UnitExists(unit) or not UnitIsPlayer(unit) then
+        GetFFD(frame).hasGS = false
+        fs:SetText("")
+        fs:Hide()
+        return
+    end
+
+    local GS = EllesmereUI.GearScore
+    local score, complete = GS.GetUnitScore(unit)
+    if score > 0 then
+        fs:SetText(format("GS %d", score))
+        fs:SetTextColor(GS.GetColor(score))
+        GetFFD(frame).hasGS = true
+    else
+        fs:SetText("")
+        GetFFD(frame).hasGS = false
+    end
+    local itemsFrame = GetInspectItemsFrame and GetInspectItemsFrame()
+    if GetFFD(frame).hasGS and not glyphUI.active and itemsFrame and itemsFrame:IsShown() then
+        fs:Show()
+    else
+        fs:Hide()
+    end
+
+    -- Inspected items the client has not cached yet score as missing; retry a
+    -- few times for the same player while the window stays open.
+    local guid = UnitGUID(unit)
+    if gsRetry.guid ~= guid then gsRetry.guid = guid; gsRetry.count = 0 end
+    if not complete and not gsRetry.pending and gsRetry.count < GS_MAX_RETRIES then
+        gsRetry.pending = true
+        gsRetry.count = gsRetry.count + 1
+        C_Timer.After(0.5, function()
+            gsRetry.pending = false
+            if InspectFrame and InspectFrame:IsShown() then UpdateInspectGearScore() end
+        end)
+    end
+end
+
+-- Blizzard updates the slot buttons one by one; score once per batch.
+local gsQueued = false
+local function QueueInspectGearScore()
+    if gsQueued then return end
+    gsQueued = true
+    C_Timer.After(0, function()
+        gsQueued = false
+        UpdateInspectGearScore()
+    end)
 end
 
 -- Apply tab visibility: show labels only on Tab 1
@@ -522,11 +592,13 @@ local function ApplyTabVisibility(showLabels)
         if slot then
             -- Only show labels if on Tab 1 and settings allow
             if GetFFD(slot).iLvlText then
-                if showLabels and showItemLevel then GetFFD(slot).iLvlText:Show() else GetFFD(slot).iLvlText:Hide() end
+                if showLabels and showItemLevel and GetFFD(slot).hasIlvl then GetFFD(slot).iLvlText:Show() else GetFFD(slot).iLvlText:Hide() end
             end
 
-            if GetFFD(slot).enchantText then
-                if showLabels and showEnchants then GetFFD(slot).enchantText:Show() else GetFFD(slot).enchantText:Hide() end
+            local enchantText = GetFFD(slot).enchantText
+            if enchantText then
+                local hasText = (enchantText:GetText() or "") ~= ""
+                if showLabels and showEnchants and hasText then enchantText:Show() else enchantText:Hide() end
             end
         end
     end
@@ -534,7 +606,10 @@ local function ApplyTabVisibility(showLabels)
     -- Hide/show average item level
     local frame = InspectFrame
     if frame then
-        if GetFFD(frame).avgIlvlText then if showLabels then GetFFD(frame).avgIlvlText:Show() else GetFFD(frame).avgIlvlText:Hide() end end
+        if GetFFD(frame).avgIlvlText then if showLabels and GetFFD(frame).hasAvgIlvl then GetFFD(frame).avgIlvlText:Show() else GetFFD(frame).avgIlvlText:Hide() end end
+        if GetFFD(frame).gsText then
+            if showLabels and GetFFD(frame).hasGS and InspectGearScoreEnabled() then GetFFD(frame).gsText:Show() else GetFFD(frame).gsText:Hide() end
+        end
     end
 end
 
@@ -1482,13 +1557,27 @@ local function SkinInspectSheet()
     -- Position weapon slots at bottom (matches CharacterSheet pattern).
     if InspectMainHandSlot and InspectSecondaryHandSlot then
         InspectMainHandSlot:ClearAllPoints()
-        InspectMainHandSlot:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", isLegacyInspect and 149 or 128, 18)
+        -- Lift the weapon row to make room for the GearScore row beneath it.
+        local weaponY = InspectGearScoreEnabled() and 30 or 18
+        InspectMainHandSlot:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", isLegacyInspect and 149 or 128, weaponY)
         InspectSecondaryHandSlot:ClearAllPoints()
         InspectSecondaryHandSlot:SetPoint("TOPLEFT", InspectMainHandSlot, "TOPRIGHT", 12, 0)
         if InspectRangedSlot then
             InspectRangedSlot:ClearAllPoints()
             InspectRangedSlot:SetPoint("TOPLEFT", InspectSecondaryHandSlot, "TOPRIGHT", 12, 0)
         end
+
+        local gsText = GetFFD(frame).gsText
+        if not gsText then
+            gsText = textOverlayFrame:CreateFontString(nil, "OVERLAY")
+            ApplySharedType(gsText, "value")
+            gsText:SetJustifyH("CENTER")
+            gsText:Hide()
+            GetFFD(frame).gsText = gsText
+        end
+        gsText:ClearAllPoints()
+        gsText:SetPoint("TOP", InspectSecondaryHandSlot, "BOTTOM", 0, -3)
+        UpdateInspectGearScore()
     end
 
     -- Average item level, centered below the title/level text.
@@ -1520,8 +1609,11 @@ local function SkinInspectSheet()
         if avg and avg > 0 then
             GetFFD(frame).avgIlvlText:SetFormattedText("%.2f", avg)
             GetFFD(frame).avgIlvlText:Show()
+            GetFFD(frame).hasAvgIlvl = true
         else
+            GetFFD(frame).avgIlvlText:SetText("")
             GetFFD(frame).avgIlvlText:Hide()
+            GetFFD(frame).hasAvgIlvl = false
         end
 
     end
@@ -2000,6 +2092,12 @@ end
 -- Register with parent addon
 if EllesmereUI then
     EllesmereUI.ApplyThemedInspectSheet = ApplyThemedInspectSheet
+    -- GearScore option toggle: the weapon row moves with it, so re-run the layout.
+    EllesmereUI._refreshInspectGearScore = function()
+        if not InspectFrame or not InspectFrame:IsShown() then return end
+        skinned = false
+        ApplyThemedInspectSheet()
+    end
 
     -- Register hooks when Blizzard_InspectUI loads (it's load-on-demand,
     -- so InspectFrame doesn't exist at PLAYER_LOGIN)
@@ -2035,6 +2133,25 @@ if EllesmereUI then
             if glyphUI.panel then glyphUI.panel:Hide() end
             RefreshDock()
         end)
+
+        -- Blizzard updates each slot button when the inspected unit changes and
+        -- again as its inventory data arrives (UNIT_INVENTORY_CHANGED). 3.3.5 has
+        -- no INSPECT_READY, so this is what keeps our labels in step with the
+        -- currently inspected player instead of the previous one.
+        if _G.InspectPaperDollItemSlotButton_Update then
+            hooksecurefunc("InspectPaperDollItemSlotButton_Update", function(button)
+                if not button or not InspectFrame or not InspectFrame:IsShown() then return end
+                if EllesmereUIDB and (EllesmereUIDB.themedInspectSheet == false or EllesmereUI.BlizzWindowSkinsKilled()) then return end
+                local slotName = button:GetName()
+                local gridPos = slotName and slotGridMap[slotName]
+                local textOverlayFrame = GetFFD(InspectFrame).textOverlayFrame
+                if not gridPos or not textOverlayFrame then return end
+                EUI_UpdateSlotStyle(slotName, button:GetID(), textOverlayFrame, gridPos.col == 1)
+                local inspectItemsFrame = GetInspectItemsFrame()
+                ApplyTabVisibility(not glyphUI.active and inspectItemsFrame and inspectItemsFrame:IsShown())
+                QueueInspectGearScore()
+            end)
+        end
 
         -- When the inspect window itself moves (Shifter drag, Blizzard relayout),
         -- the docked character sheet follows it, so re-pair on its SetPoint too.
@@ -2104,24 +2221,8 @@ if EllesmereUI then
         for slotName, gridPos in pairs(slotGridMap) do
             local slot = _G[slotName]
             if slot then
-                -- Hide and clear old labels BEFORE creating new ones
-                if GetFFD(slot).iLvlText then
-                    GetFFD(slot).iLvlText:Hide()
-                    GetFFD(slot).iLvlText = nil
-                end
-                if GetFFD(slot).enchantText then
-                    GetFFD(slot).enchantText:Hide()
-                    GetFFD(slot).enchantText = nil
-                end
-                if GetFFD(slot).enchantHoverFrame then
-                    GetFFD(slot).enchantHoverFrame:Hide()
-                    GetFFD(slot).enchantHoverFrame = nil
-                end
-                if GetFFD(slot).upgradeText then
-                    GetFFD(slot).upgradeText:Hide()
-                    GetFFD(slot).upgradeText = nil
-                end
-
+                -- EUI_UpdateSlotStyle rewrites or hides the existing labels.
+                -- Font strings cannot be freed, so they are reused, not recreated.
                 -- Clear old styling
                 GetFFD(slot).border = false
                 -- Re-style (right column = col 1)

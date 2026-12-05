@@ -2296,7 +2296,9 @@ if not _G.GetAverageItemLevel then
             end
         end
 
-        local avg = (totalSlots > 0) and (totalIlvl / totalSlots) or 0
+        -- Empty slots count as item level 0, as on Retail: divide by every
+        -- slot, not just the filled ones (a 2H weapon fills the off-hand).
+        local avg = (totalSlots > 0) and (totalIlvl / #slots) or 0
         return avg, avg, avg
     end
 end

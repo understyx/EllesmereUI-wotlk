@@ -7,16 +7,7 @@ local CDM_CATEGORY_UTILITY   = 2
 local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
+local HasTalent = ns.CDM_HasTalent
 
 -- Priest = class 05. Cooldowns = 105XXX, Buffs/Procs = 205XXX.
 
@@ -43,7 +34,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 12) -- Disc: Inner Focus
+            return HasTalent(14751) -- Disc: Inner Focus
         end,
         resolveSpellID = function()
             return 14751
@@ -61,7 +52,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 20) -- Disc: Power Infusion
+            return HasTalent(10060) -- Disc: Power Infusion
         end,
         resolveSpellID = function()
             return 10060
@@ -79,7 +70,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 23) -- Disc: Pain Suppression
+            return HasTalent(33206) -- Disc: Pain Suppression
         end,
         resolveSpellID = function()
             return 33206
@@ -98,7 +89,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 26) -- Disc: Penance
+            return HasTalent(47540) -- Disc: Penance
         end,
         resolveSpellID = function()
             return 53007
@@ -116,7 +107,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 27) -- Holy: Guardian Spirit
+            return HasTalent(47788) -- Holy: Guardian Spirit
         end,
         resolveSpellID = function()
             return 47788
@@ -135,7 +126,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 22) -- Holy: Circle of Healing
+            return HasTalent(34861) -- Holy: Circle of Healing
         end,
         resolveSpellID = function()
             return 48089
@@ -183,7 +174,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 27) -- Shadow: Dispersion
+            return HasTalent(47585) -- Shadow: Dispersion
         end,
         resolveSpellID = function()
             return 47585
@@ -223,7 +214,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 14) -- Shadow: Silence
+            return HasTalent(15487) -- Shadow: Silence
         end,
         resolveSpellID = function()
             return 15487
@@ -262,7 +253,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 6) -- Holy: Desperate Prayer
+            return HasTalent(19236) -- Holy: Desperate Prayer
         end,
         resolveSpellID = function()
             return 48173
@@ -289,7 +280,7 @@ Register({
     buffCatalogSection = "talent",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 16) -- Holy: Surge of Light
+            return HasTalent(33150) -- Holy: Surge of Light
         end,
         resolveSpellID = function()
             return 33151
@@ -313,7 +304,7 @@ Register({
     buffCatalogSection = "talent",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 6) -- Shadow: Shadow Weaving
+            return HasTalent(15257) -- Shadow: Shadow Weaving
         end,
         resolveSpellID = function()
             return 15258
@@ -339,7 +330,7 @@ Register({
     buffCatalogSection = "talent",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 25) -- Disc: Borrowed Time
+            return HasTalent(52795) -- Disc: Borrowed Time
         end,
         resolveSpellID = function()
             return 59889
@@ -375,7 +366,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 16) -- Shadow: Shadowform
+            return HasTalent(15473) -- Shadow: Shadowform
         end,
         resolveSpellID = function()
             return 15473
@@ -396,7 +387,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 10) -- Shadow: Vampiric Embrace
+            return HasTalent(15286) -- Shadow: Vampiric Embrace
         end,
         resolveSpellID = function()
             return 15286

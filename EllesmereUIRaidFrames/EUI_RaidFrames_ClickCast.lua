@@ -816,8 +816,8 @@ end
 -- is set we drive the type attribute by combat state: the real action out of
 -- combat, an inert "none" in combat.
 --
--- "none" (not nil) matters: unit buttons set a default type2 = "click" wildcard
--- (the right-click menu via the secure proxy, see AttachSecureUnitMenu). The
+-- "none" (not nil) matters: unit buttons set a default *type2 = "menu" wildcard
+-- (the right-click menu, see AttachSecureUnitMenu). The
 -- secure resolver falls back to that wildcard whenever the specific type<N> is
 -- nil, so clearing the attribute in combat would let the wildcard menu open
 -- anyway. A non-nil unrecognized type ("none") suppresses the wildcard fallback
@@ -841,34 +841,9 @@ local function SetClickAttr(frame, parsed, actionType, spellOrMacro, macrotext, 
     local prefix = ModPrefixForAttr(parsed.modifiers)
     local suffix = tostring(parsed.buttonNum)
     local typeAttr = prefix .. "type" .. suffix
-    -- 12.0.7 gates a raw "togglemenu" on unit buttons (and an insecure reopen
-    -- taints its protected items); the gate is still present in 12.1. Route
-    -- the menu through the secure proxy. TRANSPORT: on 12.1 the "click"
-    -- action crashes on a Blizzard typo (SecureTemplates.lua:564, aspect
-    -- check on the mouse-button string), so 12.1 uses a "/click <proxy>"
-    -- macro; 12.0 keeps the proven click action.
-    if actionType == "togglemenu" and EllesmereUI.USE_SECURE_UNIT_MENU_PROXY
-        and EllesmereUI.GetSecureMenuProxy then
-        local proxy = EllesmereUI.GetSecureMenuProxy(frame)
-        SetGatedType(frame, typeAttr, "click", oocOnly)
-        frame:SetAttribute(prefix .. "clickbutton" .. suffix, proxy)
-        return
-    end
     if actionType == "togglemenu" and EllesmereUI.AttachLegacyUnitMenu then
         EllesmereUI.AttachLegacyUnitMenu(frame)
         actionType = "menu"
-    end
-    -- 12.0.7 also gates a raw "target" on unit buttons. Plain unmodified
-    -- left-click (button 1) still targets natively via Blizzard's default
-    -- Interaction click-binding, so leave that one direct; route every OTHER
-    -- target binding (other buttons / modifiers) through the ungated "click"
-    -- proxy. Keeps the change scoped to users who rebound target off left-click.
-    if actionType == "target" and (suffix ~= "1" or prefix ~= "")
-        and EllesmereUI.USE_SECURE_UNIT_MENU_PROXY and EllesmereUI.GetSecureTargetProxy then
-        local proxy = EllesmereUI.GetSecureTargetProxy(frame)
-        SetGatedType(frame, typeAttr, "click", oocOnly)
-        frame:SetAttribute(prefix .. "clickbutton" .. suffix, proxy)
-        return
     end
     -- Raw action type. Only menu/target honor oocOnly via the combat driver;
     -- spell/macro carry their own conditional in the macro text.
@@ -895,27 +870,9 @@ end
 local function SetKeyAttr(frame, idx, actionType, spellOrMacro, macrotext, oocOnly)
     local suffix = "eui_" .. idx
     local typeAttr = "type-" .. suffix
-    -- Route a "menu" keybind through the secure proxy (see SetClickAttr for
-    -- why 12.1 uses the /click macro transport instead of the click action).
-    if actionType == "togglemenu" and EllesmereUI.USE_SECURE_UNIT_MENU_PROXY
-        and EllesmereUI.GetSecureMenuProxy then
-        local proxy = EllesmereUI.GetSecureMenuProxy(frame)
-        SetGatedType(frame, typeAttr, "click", oocOnly)
-        frame:SetAttribute("clickbutton-" .. suffix, proxy)
-        return
-    end
     if actionType == "togglemenu" and EllesmereUI.AttachLegacyUnitMenu then
         EllesmereUI.AttachLegacyUnitMenu(frame)
         actionType = "menu"
-    end
-    -- A "target" keybind is never plain left-click, so it always hits the 12.0.7
-    -- gate -- route it through the ungated "click" proxy (see SetClickAttr).
-    if actionType == "target" and EllesmereUI.USE_SECURE_UNIT_MENU_PROXY
-        and EllesmereUI.GetSecureTargetProxy then
-        local proxy = EllesmereUI.GetSecureTargetProxy(frame)
-        SetGatedType(frame, typeAttr, "click", oocOnly)
-        frame:SetAttribute("clickbutton-" .. suffix, proxy)
-        return
     end
     -- Only menu/target honor oocOnly via the combat driver; spell/macro carry
     -- their own conditional in the macro text.

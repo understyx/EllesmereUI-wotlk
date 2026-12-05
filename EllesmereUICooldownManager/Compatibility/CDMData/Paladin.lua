@@ -12,35 +12,8 @@ local CDM_CATEGORY_UTILITY   = 2
 local CDM_CATEGORY_BUFF_ICON = 3
 local CDM_CATEGORY_BUFF_BAR  = 4
 
--- Talent Helpers:
--- 1. HasLearnedTalent: uses stable WotLK talent tree tab/index.
--- 2. HasLearnedTalentBySpellID: matches talent name against spell info for flexible proc/talent lookups.
-local function HasLearnedTalent(tabIndex, talentIndex)
-    if not GetTalentInfo or not GetNumTalentTabs or not GetNumTalents then
-        return false
-    end
-    if tabIndex > GetNumTalentTabs() or talentIndex > GetNumTalents(tabIndex) then
-        return false
-    end
-    local _, _, _, _, rank = GetTalentInfo(tabIndex, talentIndex)
-    return (rank or 0) > 0
-end
-
-local function HasLearnedTalentBySpellID(spellID)
-    local talentName = GetSpellInfo and GetSpellInfo(spellID)
-    if not talentName or not GetNumTalentTabs or not GetNumTalents or not GetTalentInfo then
-        return false
-    end
-    for tab = 1, GetNumTalentTabs() do
-        for index = 1, GetNumTalents(tab) do
-            local name, _, _, _, rank = GetTalentInfo(tab, index)
-            if name == talentName and (rank or 0) > 0 then
-                return true
-            end
-        end
-    end
-    return false
-end
+-- Talents are matched by name (see ns.CDM_HasTalent); pass the talent's own spell ID.
+local HasTalent = ns.CDM_HasTalent
 
 -- cooldownID Schema: [CD type 1 digit][Class ID 2 digits][Unique ID 3 digits]
 -- Paladin class abilities use 102XXX; paladin buffs and procs use 202XXX.
@@ -180,7 +153,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 17) or HasLearnedTalentBySpellID(48825) -- Holy: Holy Shock
+            return HasTalent(20473) -- Holy: Holy Shock
         end,
         resolveSpellID = function()
             return 48825
@@ -198,7 +171,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 12) or HasLearnedTalentBySpellID(20216) -- Holy: Divine Favor
+            return HasTalent(20216) -- Holy: Divine Favor
         end,
         resolveSpellID = function()
             return 20216
@@ -216,7 +189,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 21) or HasLearnedTalentBySpellID(31842) -- Holy: Divine Illumination
+            return HasTalent(31842) -- Holy: Divine Illumination
         end,
         resolveSpellID = function()
             return 31842
@@ -234,7 +207,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 25) or HasLearnedTalentBySpellID(53563) -- Holy: Beacon of Light
+            return HasTalent(53563) -- Holy: Beacon of Light
         end,
         resolveSpellID = function()
             return 53563
@@ -263,7 +236,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 23) or HasLearnedTalentBySpellID(35395) -- Retribution: Crusader Strike
+            return HasTalent(35395) -- Retribution: Crusader Strike
         end,
         resolveSpellID = function()
             return 35395
@@ -281,7 +254,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 26) or HasLearnedTalentBySpellID(53385) -- Retribution: Divine Storm
+            return HasTalent(53385) -- Retribution: Divine Storm
         end,
         resolveSpellID = function()
             return 53385
@@ -301,7 +274,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 22) or HasLearnedTalentBySpellID(48827) or HasLearnedTalentBySpellID(31935) -- Protection: Avenger's Shield
+            return HasTalent(31935) -- Protection: Avenger's Shield
         end,
         resolveSpellID = function()
             return 48827
@@ -319,7 +292,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 26) or HasLearnedTalentBySpellID(53595) -- Protection: Hammer of the Righteous
+            return HasTalent(53595) -- Protection: Hammer of the Righteous
         end,
         resolveSpellID = function()
             return 53595
@@ -456,7 +429,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 6) or HasLearnedTalent(1, 11) or HasLearnedTalentBySpellID(31821) -- Holy: Aura Mastery
+            return HasTalent(31821) -- Holy: Aura Mastery
         end,
         resolveSpellID = function()
             return 31821
@@ -484,7 +457,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 18) or HasLearnedTalentBySpellID(20066) -- Retribution: Repentance
+            return HasTalent(20066) -- Retribution: Repentance
         end,
         resolveSpellID = function()
             return 20066
@@ -503,7 +476,7 @@ Register({
     trackingType = "cooldown",
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 6) or HasLearnedTalentBySpellID(64205) -- Protection: Divine Sacrifice
+            return HasTalent(64205) -- Protection: Divine Sacrifice
         end,
         resolveSpellID = function()
             return 64205
@@ -529,7 +502,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 17) or HasLearnedTalentBySpellID(59578) or HasLearnedTalentBySpellID(53488) or HasLearnedTalentBySpellID(53486) -- Retribution: The Art of War
+            return HasTalent(53486) -- Retribution: The Art of War
         end,
         resolveSpellID = function()
             return 59578
@@ -551,7 +524,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 17) or HasLearnedTalentBySpellID(48952) -- Protection: Holy Shield
+            return HasTalent(20925) -- Protection: Holy Shield
         end,
         resolveSpellID = function()
             return 48952
@@ -572,7 +545,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 18) or HasLearnedTalentBySpellID(66233) -- Protection: Ardent Defender
+            return HasTalent(31850) -- Protection: Ardent Defender
         end,
         resolveSpellID = function()
             return 66233
@@ -594,7 +567,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 15) or HasLearnedTalentBySpellID(20053) -- Retribution: Vengeance
+            return HasTalent(20049) -- Retribution: Vengeance
         end,
         resolveSpellID = function()
             return 20053
@@ -616,7 +589,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 19) or HasLearnedTalent(1, 23) or HasLearnedTalentBySpellID(54149) or HasLearnedTalentBySpellID(53569) -- Holy: Infusion of Light
+            return HasTalent(53569) -- Holy: Infusion of Light
         end,
         resolveSpellID = function()
             return 54149
@@ -646,7 +619,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalentBySpellID(53585) -- Protection: Guarded by the Light
+            return HasTalent(53585) -- Protection: Guarded by the Light
         end,
         resolveSpellID = function()
             return 53585
@@ -667,7 +640,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 12) or HasLearnedTalentBySpellID(20216)
+            return HasTalent(20216)
         end,
         resolveSpellID = function()
             return 20216
@@ -688,7 +661,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 21) or HasLearnedTalentBySpellID(31842)
+            return HasTalent(31842)
         end,
         resolveSpellID = function()
             return 31842
@@ -802,7 +775,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 6) or HasLearnedTalentBySpellID(64205)
+            return HasTalent(64205)
         end,
         resolveSpellID = function()
             return 64205
@@ -823,7 +796,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 6) or HasLearnedTalent(1, 11) or HasLearnedTalentBySpellID(31821)
+            return HasTalent(31821)
         end,
         resolveSpellID = function()
             return 31821
@@ -859,7 +832,7 @@ Register({
     auraOwnOnly = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 25) or HasLearnedTalentBySpellID(53563)
+            return HasTalent(53563)
         end,
         resolveSpellID = function()
             return 53563
@@ -881,7 +854,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 22) or HasLearnedTalent(1, 24) or HasLearnedTalentBySpellID(53655) -- Holy: Judgements of the Pure
+            return HasTalent(53671) -- Holy: Judgements of the Pure
         end,
         resolveSpellID = function()
             return 53655
@@ -903,7 +876,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 1) or HasLearnedTalentBySpellID(20127) -- Protection: Redoubt
+            return HasTalent(20127) -- Protection: Redoubt
         end,
         resolveSpellID = function()
             return 20132
@@ -924,7 +897,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 16) or HasLearnedTalentBySpellID(31834) -- Holy: Light's Grace
+            return HasTalent(31833) -- Holy: Light's Grace
         end,
         resolveSpellID = function()
             return 31834
@@ -1014,7 +987,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(2, 12) or HasLearnedTalentBySpellID(25899) -- Protection: Blessing of Sanctuary
+            return HasTalent(20911) -- Protection: Blessing of Sanctuary
         end,
         resolveSpellID = function()
             return 25899
@@ -1090,7 +1063,7 @@ Register({
     auraOwnOnly = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 25) or HasLearnedTalentBySpellID(53563)
+            return HasTalent(53563)
         end,
         resolveSpellID = function()
             return 53563
@@ -1112,7 +1085,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(1, 22) or HasLearnedTalent(1, 24) or HasLearnedTalentBySpellID(53655)
+            return HasTalent(53671)
         end,
         resolveSpellID = function()
             return 53655
@@ -1257,7 +1230,7 @@ Register({
     selfAura = true,
     resolvers = {
         requirements = function()
-            return HasLearnedTalent(3, 10) or HasLearnedTalentBySpellID(20375) -- Retribution: Seal of Command
+            return HasTalent(20375) -- Retribution: Seal of Command
         end,
         resolveSpellID = function()
             return 20375

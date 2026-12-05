@@ -21,8 +21,12 @@ local recentDirectDotCasts = {} -- [destGUID][dotSpellId] = expiryTime
 local snapshotDiffText = {}
 local DIRECT_CAST_WINDOW = 2
 
--- Per-frame cache for expensive calculations
-local cachedDamageMod, cachedCritChance, cachedCritDamage
+-- Per-frame cache for expensive calculations. Crit is per DoT (some DoTs use
+-- physical crit or can only crit through a talent / set bonus), so it is
+-- cached per rule; DEFAULT_RULE keys the class-wide spell crit.
+local cachedDamageMod
+local cachedCrit = {}       -- [rule or DEFAULT_RULE] = { chance, damage }
+local DEFAULT_RULE = {}
 local cacheTime = 0
 local CACHE_TTL = 0.25
 -- Start dirty so the first query triggers a full calculation.
@@ -64,14 +68,14 @@ end
 -- CALCULATION DELEGATES  (pure math lives in SnapshotCalc.lua)
 -- ==========================================================
 
-function SnapshotTracker:GetCritChance()
+function SnapshotTracker:GetCritChance(spellName)
     local SC = ns.SnapshotTracker.SnapshotCalc
-    return SC.CalcCritChance(playerClass)
+    return SC.CalcCritChance(playerClass, SC.GetCritRule(playerClass, spellName))
 end
 
-function SnapshotTracker:GetCritDamage()
+function SnapshotTracker:GetCritDamage(spellName)
     local SC = ns.SnapshotTracker.SnapshotCalc
-    return SC.CalcCritDamage(playerClass)
+    return SC.CalcCritDamage(playerClass, SC.GetCritRule(playerClass, spellName))
 end
 
 function SnapshotTracker:IsTrackingTarget()
@@ -88,16 +92,25 @@ end
 -- CACHED CALCULATION ACCESS
 -- ==========================================================
 
-local function GetCachedValues(self)
+local function GetCachedValues(self, spellName)
     local now = GetTime()
     if cacheIsDirty or (now - cacheTime > CACHE_TTL) then
         cachedDamageMod = self:GetDamageMod()
-        cachedCritChance = self:GetCritChance()
-        cachedCritDamage = self:GetCritDamage()
+        wipe(cachedCrit)
         cacheTime = now
         cacheIsDirty = false
     end
-    return cachedDamageMod, cachedCritChance, cachedCritDamage
+    local SC = ns.SnapshotTracker.SnapshotCalc
+    local rule = SC.GetCritRule(playerClass, spellName)
+    local crit = cachedCrit[rule or DEFAULT_RULE]
+    if not crit then
+        local damage = SC.CalcCritDamage(playerClass, rule)
+        -- A DoT that cannot crit gains nothing from crit chance.
+        local chance = damage > 0 and SC.CalcCritChance(playerClass, rule) or 0
+        crit = { chance, damage }
+        cachedCrit[rule or DEFAULT_RULE] = crit
+    end
+    return cachedDamageMod, crit[1], crit[2]
 end
 
 function SnapshotTracker:InvalidateCache()
@@ -158,7 +171,7 @@ function SnapshotTracker:ProcessEvent(subEvent, sourceGUID, destGUID, spellId, s
             snapshots[destGUID] = {}
         end
         self:InvalidateCache()
-        local damageMod, critChance = GetCachedValues(self)
+        local damageMod, critChance = GetCachedValues(self, spellName)
         snapshots[destGUID][spellName] = {
             damageMod  = damageMod,
             critChance = critChance,
@@ -205,7 +218,12 @@ function SnapshotTracker:GetSnapshotDiff(unit, spellName)
     local snap = unitSnaps[spellName]
     if not snap then return nil end
 
-    local damageMod, critChance, critDamage = GetCachedValues(self)
+    local damageMod, critChance, critDamage = GetCachedValues(self, spellName)
+
+    -- In WotLK (3.3.5) a DoT snapshots only the % damage modifier and crit
+    -- chance at application; attack power / spell power are not part of the
+    -- comparison. Comparing damageMod and critChance is therefore complete,
+    -- so do not add AP/SP tracking here.
 
     -- critDamage (from talents/set bonuses) is intentionally shared between
     -- expected and current calculations: these modifiers are semi-permanent

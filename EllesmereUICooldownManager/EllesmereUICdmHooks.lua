@@ -31,45 +31,6 @@ local GetTime = GetTime
 local _, _playerClass = UnitClass("player")
 local _isDruid = (_playerClass == "DRUID")
 
--------------------------------------------------------------------------------
---  Memory Profiling (temporary)
--------------------------------------------------------------------------------
-local _memProf = {}
-local _memProfLast = 0
-local function MemSnap(label)
-    local kb = collectgarbage("count")
-    if not _memProf[label] then _memProf[label] = { total = 0, calls = 0, peak = 0 } end
-    _memProf[label]._pre = kb
-end
-local function MemDelta(label)
-    local p = _memProf[label]
-    if not p or not p._pre then return end
-    local delta = collectgarbage("count") - p._pre
-    p.total = p.total + delta
-    p.calls = p.calls + 1
-    if delta > p.peak then p.peak = delta end
-    p._pre = nil
-end
-local function MemReport()
-    local now = GetTime()
-    if now - _memProfLast < 10 then return end
-    _memProfLast = now
-    local sorted = {}
-    for k, v in pairs(_memProf) do
-        sorted[#sorted + 1] = { name = k, total = v.total, calls = v.calls, peak = v.peak }
-    end
-    table.sort(sorted, function(a, b) return a.total > b.total end)
-    -- print("|cff00ffff[CDM MEM]|r Top allocators (last 10s):")
-    -- for i = 1, math.min(8, #sorted) do
-    --     local e = sorted[i]
-    --     print(string.format("  %s: %.1f KB total, %d calls, %.2f KB peak",
-    --         e.name, e.total, e.calls, e.peak))
-    -- end
-    for k in pairs(_memProf) do _memProf[k] = { total = 0, calls = 0, peak = 0 } end
-end
-ns._MemSnap = MemSnap
-ns._MemDelta = MemDelta
-
 ns._spellOrderDirty = true  -- start dirty so first reanchor builds caches
 
 -- Per-frame decoration state (weak-keyed)
@@ -7724,7 +7685,6 @@ function ns.SetupViewerHooks()
             end
             ns._btDirty = nil
             ns._btLastFull = _btNow
-            MemSnap("BuffTicker")
             local p = ECME and ECME.db and ECME.db.profile
             local activeConfig = ns.GetActiveCDMConfig(true)
             if not p or not activeConfig or not activeConfig.bars then return true end
@@ -8000,7 +7960,6 @@ function ns.SetupViewerHooks()
                 ns._pcLast = _btNow
                 ns._ProcessPresetCooldowns()
             end
-            MemDelta("BuffTicker")
             return true
         end
         -- Dirty sources with dedicated events: aura and totem flips change

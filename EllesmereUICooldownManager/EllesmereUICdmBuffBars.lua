@@ -3178,13 +3178,6 @@ local function CooldownBarSpellID(cfg)
     return EffectiveIconSpellID(cfg)
 end
 
---- Check if a TBB config has a matching frame in BuffBarCooldownViewer.
---- Uses FindChild (frame-based matching via MatchFrameToConfig) instead
---- of spell-ID cache lookups. Robust against ID mismatches.
-local function IsTrackedInCDM(cfg)
-    return FindChild(cfg) ~= nil
-end
-
 -------------------------------------------------------------------------------
 --  Bloodlust / Heroism duration bar (debuff-driven, self-timed)
 --  a Blizzard buff-bar child. Instead we watch ONLY the player's Sated /
@@ -4188,11 +4181,9 @@ end
 -------------------------------------------------------------------------------
 function ns.UpdateTrackedBuffBarTimers()
     if not ECME or not ECME.db then return end
-    local MS, MD = ns._MemSnap, ns._MemDelta
-    if MS then MS("TBBTick") end
     local tbb = ns.GetTrackedBuffBars()
     local bars = tbb.bars
-    if not bars then if MD then MD("TBBTick") end return end
+    if not bars then return end
 
     -- Profile-wide smooth-fill switches, resolved once per tick for every
     -- fill site (absent buffs key = enabled; absent cooldowns key = OFF).
@@ -4641,7 +4632,6 @@ function ns.UpdateTrackedBuffBarTimers()
             end
         end
     end
-    if ns._MemDelta then ns._MemDelta("TBBTick") end
 end
 
 -------------------------------------------------------------------------------
