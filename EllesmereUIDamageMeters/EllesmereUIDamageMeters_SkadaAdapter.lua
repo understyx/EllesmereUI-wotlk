@@ -560,6 +560,65 @@ end
 C_DamageMeter.GetAvailableModes = ns.GetSkadaModes
 
 -- ---------------------------------------------------------------------------
+--  Unowned guardian merge
+--  Skada merges pets it can resolve, but guardians whose owner it cannot find
+--  (Snake Trap's Viper / Venomous Snake, some summons) are kept as their own
+--  "Viper" actor, so their damage was missing from the hunter's total. Record
+--  group SPELL_SUMMON events by summon name and fold those actors into the
+--  summoner when Skada's own "Merge Pets" option is on.
+-- ---------------------------------------------------------------------------
+local summonOwnerByName = {}
+do
+    local GROUP_MASK = 0x00000007 -- AFFILIATION_MINE | PARTY | RAID
+    local PLAYER_MASK = 0x00000400 -- TYPE_PLAYER
+    local band = bit and bit.band
+    local f = (EllesmereUI and EllesmereUI.SafeCreateFrame and EllesmereUI.SafeCreateFrame("Frame")) or CreateFrame("Frame")
+    f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+    f:SetScript("OnEvent", function(_, _, _, subEvent, _, srcName, srcFlags, _, dstName)
+        if subEvent ~= "SPELL_SUMMON" or not band or not srcName or not dstName then return end
+        if band(srcFlags or 0, GROUP_MASK) == 0 or band(srcFlags or 0, PLAYER_MASK) == 0 then return end
+        summonOwnerByName[dstName] = srcName
+    end)
+end
+
+local function MergePetsEnabled(Skada)
+    local P = Skada and (Skada.profile or (Skada.db and Skada.db.profile))
+    return P and P.mergepets == true
+end
+
+-- Owner name for a pet/guardian actor Skada left unmerged, or nil.
+local function UnmergedPetOwner(actor, name)
+    local owner = name and name:match("^.- <(.+)>$")
+    if owner then return owner end
+    -- Unresolved guardians are keyed by name (no unit GUID) and carry no class.
+    local id = actor and actor.id
+    if actor and not actor.class and (id == nil or id == name or not tostring(id):find("^0x")) then
+        return summonOwnerByName[name]
+    end
+end
+
+-- Fold pet rows into their owner's row (by name) and drop them from the list.
+local function FoldPetSources(sources)
+    local byName = {}
+    for _, src in ipairs(sources) do
+        if not src._petOwner then byName[src.name] = src end
+    end
+    local out = {}
+    for _, src in ipairs(sources) do
+        local owner = src._petOwner and byName[src._petOwner]
+        if owner then
+            owner.totalAmount = owner.totalAmount + src.totalAmount
+            owner.amountPerSecond = owner.totalAmount / math.max(1, owner._activeTime or 1)
+        else
+            out[#out + 1] = src
+        end
+        src._petOwner = nil
+    end
+    for _, src in ipairs(out) do src._activeTime = nil end
+    return out
+end
+
+-- ---------------------------------------------------------------------------
 --  Combat Session Builder (Converts Skada Set -> C_DamageMeter structure)
 -- ---------------------------------------------------------------------------
 local function BuildCombatSources(set, dmType)
@@ -569,6 +628,7 @@ local function BuildCombatSources(set, dmType)
     local isAbsDamage = Skada and Skada.db and Skada.db.profile and Skada.db.profile.absdamage
     local playerGUID = UnitGUID("player")
     local playerName = UnitName("player")
+    local mergePets = MergePetsEnabled(Skada)
     local sources = {}
 
     if dmType == Enum.DamageMeterType.DamageDone then
@@ -586,14 +646,15 @@ local function BuildCombatSources(set, dmType)
                 end
 
                 if amount and amount > 0 then
+                    local actTime = math.max(1, (actor.GetTime and actor:GetTime(set)) or setTime)
                     local dps = 0
                     if actor.GetDPS then
                         dps = select(1, actor:GetDPS(set))
                     else
-                        local actTime = (actor.GetTime and actor:GetTime(set)) or setTime
-                        dps = amount / math.max(1, actTime)
+                        dps = amount / actTime
                     end
 
+                    local petOwner = mergePets and UnmergedPetOwner(actor, resolvedName) or nil
                     local cFilename = ResolveClassFilename(actor, resolvedName)
                     local isLocal = (actor.id == playerGUID) or (resolvedName == playerName) or (Skada and Skada.userGUID and actor.id == Skada.userGUID)
 
@@ -605,10 +666,13 @@ local function BuildCombatSources(set, dmType)
                         totalAmount     = amount,
                         amountPerSecond = dps,
                         isLocalPlayer   = isLocal,
+                        _activeTime     = actTime,
+                        _petOwner       = petOwner,
                     }
                 end
             end
         end
+        if mergePets then sources = FoldPetSources(sources) end
         table.sort(sources, function(a, b) return a.totalAmount > b.totalAmount end)
 
     elseif dmType == Enum.DamageMeterType.HealingDone then

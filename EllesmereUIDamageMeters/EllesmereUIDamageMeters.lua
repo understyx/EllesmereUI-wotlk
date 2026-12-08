@@ -1371,6 +1371,15 @@ ns.RebuildNumberFormat = RebuildAbbrevCfg
 
 local function AbbrevNumber(n)
     if n == nil then return "0" end
+    -- Sub-1000 values (per-second rates, small totals) are formatted here, not
+    -- by the global AbbreviateNumbers: on 3.3.5 another addon can own that
+    -- global and return the raw float ("68.814285714286").
+    local small = tonumber(n)
+    if small and small > -1000 and small < 1000 then
+        if small == floor(small) then return format("%d", small) end
+        local s = format("%.1f", small):gsub("%.0$", "")
+        return s
+    end
     if AbbreviateNumbers then
         return AbbreviateNumbers(n, _abbreviateCfg) or "0"
     end

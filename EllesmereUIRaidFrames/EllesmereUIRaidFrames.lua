@@ -14209,8 +14209,19 @@ local function RefreshPreview()
         -- container's _ApplyTierOffset scheme.
         local se = ns._PvSessionElem and ns._PvSessionElem("RF_RaidFrames")
         local bl, bt = ns._RFBaseTopLeft()
+        -- Element-anchored containers (and profiles with no saved unlockPos)
+        -- are positioned by the unlock anchor system, not unlockPos, so the
+        -- base top-left above is stale or missing. Mirror the live container
+        -- instead, pinning the growth corner, so Real Preview sits on top of
+        -- the real raid frames rather than at screen center.
+        local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("RF_RaidFrames")
+        local cl, ct = containerFrame and containerFrame:GetLeft(), containerFrame and containerFrame:GetTop()
         previewContainer:ClearAllPoints()
-        if se and se.point then
+        if not (se and se.point) and (anchored or not bl) and cl and ct then
+            local cw, ch = containerFrame:GetWidth(), containerFrame:GetHeight()
+            local kx, ky = ns._RFCornerTerms(snapW, snapH, cw, ch, unitGrowth, groupGrowth)
+            AnchorTopLeftCentered(previewContainer, cl + kx, ct + ky)
+        elseif se and se.point then
             -- Editing an override with a custom unlock mode: place the
             -- preview at the LAYER's recorded container position.
             previewContainer:SetPoint(se.point, UIParent, se.relPoint or se.point,

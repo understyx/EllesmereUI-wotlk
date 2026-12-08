@@ -483,6 +483,14 @@ local procIDs = {}
 for procSpellID in pairs(procToItems) do procIDs[#procIDs + 1] = procSpellID end
 table.sort(procIDs)
 
+-- Stack counters that are always up while the item is worn and are not a
+-- usable buff on their own (Tiny Abomination in a Jar's Mote of Anger). They
+-- stay selectable as their own row but never light the generic Trinket Procs
+-- slot or ride along with the Equipment Procs marker.
+local GROUP_EXCLUDED_PROCS = {
+    [71432] = true,
+}
+
 local function RegisterTrinketProc(procSpellID, itemIDs, cooldownID, order)
     local internalCooldown = procCooldowns[procSpellID]
     if internalCooldown == nil then internalCooldown = DEFAULT_INTERNAL_COOLDOWN end
@@ -515,7 +523,11 @@ local function RegisterTrinketProc(procSpellID, itemIDs, cooldownID, order)
             end,
         },
     })
-    EUI_CDM_AuraTrackerTrinketData.cooldownIDs[cooldownID] = true
+    -- Stack counters (see GROUP_EXCLUDED_PROCS) do not follow the Equipment
+    -- Procs marker; they only show when their own row is placed on a bar.
+    if not GROUP_EXCLUDED_PROCS[procSpellID] then
+        EUI_CDM_AuraTrackerTrinketData.cooldownIDs[cooldownID] = true
+    end
 end
 
 -- 42292 (PvP Trinket) is an instant effect that never leaves an aura, so its
@@ -533,11 +545,24 @@ end
 -- One row for every mapped proc aura, for a single slot that lights up with
 -- whichever proc is active (shown with that proc's icon). Buff bars can also
 -- use the Equipment Procs entry, which gives each active proc its own icon.
+
 local trinketGroupAuras = {}
 for _, procSpellID in ipairs(procIDs) do
-    if procSpellID ~= TRINKET_GROUP_SPELL_ID then
+    if procSpellID ~= TRINKET_GROUP_SPELL_ID and not GROUP_EXCLUDED_PROCS[procSpellID] then
         trinketGroupAuras[#trinketGroupAuras + 1] = procSpellID
     end
+end
+
+-- The Trinket Procs slot only follows procs from items worn in the trinket
+-- slots. Relics (librams, idols, totems, sigils), rings and weapons have their
+-- own rows; letting them into this one slot made e.g. a libram proc hide an
+-- active trinket proc.
+local function IsTrinketSlotProc(procSpellID)
+    local items = procToItems[procSpellID]
+    if not items or not GetInventoryItemID then return false end
+    local t1 = GetInventoryItemID("player", 13)
+    local t2 = GetInventoryItemID("player", 14)
+    return (t1 and items[t1]) or (t2 and items[t2]) or false
 end
 
 C_CooldownViewer.RegisterDefinition({
@@ -556,6 +581,8 @@ C_CooldownViewer.RegisterDefinition({
     hasAura = true,
     selfAura = true,
     isEquipmentProcGroup = true,
+    pickLatestAura = true,
+    auraFilter = IsTrinketSlotProc,
     procSource = "equipment",
     buffCatalogSection = "equipment",
 

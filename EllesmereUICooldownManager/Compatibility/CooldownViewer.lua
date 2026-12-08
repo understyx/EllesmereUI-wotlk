@@ -1931,9 +1931,27 @@ local function ReevaluateState()
                     local byName = def.matchAuraByName
                     local aura = auraID and GetCachedAura(auraID, auraUnit, def.anySourceDebuff, byName)
                     if not aura and auraIDs then
-                        for _, equivalentID in ipairs(auraIDs) do
-                            aura = GetCachedAura(equivalentID, auraUnit, def.anySourceDebuff, byName)
-                            if aura then break end
+                        if def.pickLatestAura then
+                            -- Group rows (Trinket Procs): several listed auras
+                            -- can be up at once. Show the newest proc instead
+                            -- of whichever has the lowest spellID, and let the
+                            -- definition drop auras (e.g. procs from items not
+                            -- in a trinket slot) via auraFilter.
+                            local filter = def.auraFilter
+                            for _, equivalentID in ipairs(auraIDs) do
+                                if not filter or filter(equivalentID) then
+                                    local candidate = GetCachedAura(equivalentID, auraUnit, def.anySourceDebuff, byName)
+                                    if candidate and (not aura
+                                        or (candidate.expirationTime or 0) > (aura.expirationTime or 0)) then
+                                        aura = candidate
+                                    end
+                                end
+                            end
+                        else
+                            for _, equivalentID in ipairs(auraIDs) do
+                                aura = GetCachedAura(equivalentID, auraUnit, def.anySourceDebuff, byName)
+                                if aura then break end
+                            end
                         end
                     end
                     if aura then

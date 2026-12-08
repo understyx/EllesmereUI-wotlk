@@ -1030,7 +1030,10 @@ function PlateMethods:UpdateHealthColor()
     self.isFriendly = isFriendly
     self.isFriendlyPlayer = isFriendlyPlayer
     self.isFriendlyNPC = isFriendlyNPC
-    self.nameOnly = self.isFriendlyPlayer and db.friendlyNameOnly ~= false
+    -- Friendly NPCs with "Show Friendly NPC Nameplates" off use the same
+    -- name-only look as friendly players instead of vanishing entirely.
+    self.nameOnly = (self.isFriendlyPlayer and db.friendlyNameOnly ~= false)
+        or (isFriendlyNPC and db.showFriendlyNPCs == false)
     self:UpdateFriendlyNPCVisibility()
     -- Recycled plates change unit type; re-lay the bar when the
     -- friendly-player size set starts or stops applying.
@@ -1106,17 +1109,20 @@ function PlateMethods:UpdateHealthColor()
     end
 
     self.health:SetStatusBarColor(finalR, finalG, finalB)
+    -- Remember what we wrote; SyncNativeColor compares against it to spot the
+    -- client re-coloring the bar behind our back.
+    self.appliedR, self.appliedG, self.appliedB = self.health:GetStatusBarColor()
     self.applyingColor = false
     if resize then self:ApplyBarSize() end
 end
 
 -- Friendly NPC visibility. 3.3.5a has no nameplateShowFriendlyNPCs CVar:
--- the client's friendly-plate toggle covers players and NPCs together. Like
--- ElvUI-WotLK's friendly-NPC "hide" filter, we hide our own visuals (and the
--- native health bar) on friendly NPC plates instead. The native frame stays,
--- so the invisible plate can still be clicked.
+-- the client's friendly-plate toggle covers players and NPCs together. With
+-- the option off, friendly NPC plates switch to name-only (see
+-- UpdateHealthColor) rather than being hidden, so NPC names stay readable up
+-- close. npcHidden is kept as the hook for a full hide and is never set now.
 function PlateMethods:UpdateFriendlyNPCVisibility()
-    local hide = self.isFriendlyNPC and DB().showFriendlyNPCs == false or false
+    local hide = false
     if hide == (self.npcHidden or false) then return end
     self.npcHidden = hide
     if self.contentFrame then
@@ -1729,6 +1735,23 @@ function PlateMethods:OnShow()
     self:ApplyAppearance()
 end
 
+-- The 3.3.5 client recolors the native health bar from C (reaction, tapped,
+-- threat, plate reuse) without going through the Lua SetStatusBarColor method,
+-- so the hook in SkinPlate never sees it. The bar then shows the stock bright
+-- red/yellow instead of the configured colors until something else triggers
+-- UpdateHealthColor. Poll from the 20 Hz driver: any color that is not the one
+-- we last wrote came from the client, so take it as the new native color.
+function PlateMethods:SyncNativeColor()
+    if self.applyingColor or not self.appliedR then return end
+    local r, g, b = self.health:GetStatusBarColor()
+    if not r then return end
+    if abs(r - self.appliedR) > 0.01 or abs(g - self.appliedG) > 0.01
+        or abs(b - self.appliedB) > 0.01 then
+        self.nativeHealthR, self.nativeHealthG, self.nativeHealthB = r, g, b
+        self:UpdateHealthColor()
+    end
+end
+
 function PlateMethods:OnHide()
     if ns.MatchTracker then
         ns.MatchTracker:OnPlateHide(self)
@@ -1738,6 +1761,7 @@ function PlateMethods:OnHide()
     for _, slot in ipairs(self.buffs) do slot:Hide() end
     for _, slot in ipairs(self.cc) do slot:Hide() end
     self.nativeHealthR, self.nativeHealthG, self.nativeHealthB = nil, nil, nil
+    self.appliedR, self.appliedG, self.appliedB = nil, nil, nil
 end
 
 --------------------------------------------------------------------------------
@@ -1853,6 +1877,7 @@ driver:SetScript("OnUpdate", function(self, elapsed)
     for _, plate in pairs(plates) do
         if plate.frame:IsShown() then
             plate:SyncStrata()
+            plate:SyncNativeColor()
             plate:SyncNativeIndicators()
             plate:UpdateHealth()
             plate:ApplyScale()
@@ -1980,7 +2005,13 @@ function ns.UpdateClassificationIcon(plate)
     end
     for _, activePlate in pairs(plates) do activePlate:UpdateClassification() end
 end
-ns.UpdateFriendlyNameplateSystem = function() ns.RefreshFriendlyNPCVisibility() end
+ns.UpdateFriendlyNameplateSystem = function()
+    -- Re-evaluate name-only for friendly NPCs after the option flips.
+    for _, plate in pairs(plates) do
+        if plate.isFriendlyNPC and plate.UpdateHealthColor then plate:UpdateHealthColor() end
+    end
+    ns.RefreshFriendlyNPCVisibility()
+end
 ns.ForceFriendlyPlayerCVarsOn = function() end
 
 --------------------------------------------------------------------------------

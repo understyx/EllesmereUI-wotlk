@@ -3553,20 +3553,25 @@ local function ApplyMinimap()
     -- their native event-driven visibility and click handlers on the minimap.
     -- Marking them owned also makes an already-installed visibility hook stop
     -- forcing alpha to zero when settings are reapplied in the same session.
-    local lfgButton = _G.MiniMapLFGFrame
-    if lfgButton then
-        flyoutOwnedFrames[lfgButton] = true
-        _addonVisible[lfgButton] = nil
-        lfgButton:SetAlpha(1)
-        lfgButton:EnableMouse(true)
+    -- On 3.3.5 both are children of MinimapBackdrop, which the skin hides
+    -- with the other decorations, so the Dungeon Finder eye never appeared.
+    -- Reparent them onto the Minimap itself and pin them inside its left
+    -- corners (top-right holds the difficulty flag, bottom-right the zoom
+    -- buttons). Neither button is protected, so this is combat-safe.
+    local function KeepStatusButton(btn, point, x, y)
+        if not btn then return end
+        flyoutOwnedFrames[btn] = true
+        _addonVisible[btn] = nil
+        if btn:GetParent() ~= Minimap then btn:SetParent(Minimap) end
+        btn:ClearAllPoints()
+        btn:SetPoint(point, Minimap, point, x, y)
+        btn:SetFrameStrata(Minimap:GetFrameStrata())
+        btn:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+        btn:SetAlpha(1)
+        btn:EnableMouse(true)
     end
-    local battlefieldButton = _G.MiniMapBattlefieldFrame
-    if battlefieldButton then
-        flyoutOwnedFrames[battlefieldButton] = true
-        _addonVisible[battlefieldButton] = nil
-        battlefieldButton:SetAlpha(1)
-        battlefieldButton:EnableMouse(true)
-    end
+    KeepStatusButton(_G.MiniMapLFGFrame, "TOPLEFT", 2, -2)
+    KeepStatusButton(_G.MiniMapBattlefieldFrame, "BOTTOMLEFT", 2, 2)
 
     -- Hide ALL minimap child frames from the map surface
     HideAllMinimapButtons()

@@ -565,19 +565,27 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Bags", text = "Sorting respects soul bags, quivers, herb bags and other specialty bags, and main bank slots show their tooltips again." },
             { module = "Blizz UI Enhanced", text = "Tooltip skins, Inspect talent icons and legacy popups display correctly on Wrath. The merchant window now opens in grid view unless list mode is turned on." },
             { module = "Blizz UI Enhanced", text = "Need and greed rolls use retail-style frames with a scale option, an upward-grow toggle and their own Loot Rolls mover in Unlock Mode." },
+            { module = "Blizz UI Enhanced", text = "Skinned buttons such as Dungeon Finder's Find Group / Leave Queue no longer revert to Blizzard's red button art after being clicked." },
             { module = "Blizz UI Enhanced", text = "The character sheet backing covers the right-hand slot column, the ammo slot only shows for classes that use it, and the raid tab buttons no longer overlap groups 1 and 2." },
             { module = "Chat", text = "Custom docked windows such as Loot or Trade now line up with the General and Combat Log tabs, and the URL copy popup works again." },
             { module = "Cooldown Manager", text = "Trinket procs no longer leave empty slots or overlap other buffs, and changing a spell's rank no longer drops it from your bars." },
+            { module = "Cooldown Manager", text = "The Trinket Procs slot only follows your two trinkets and shows the newest proc, so a libram or other relic proc no longer hides an active trinket proc. Tiny Abomination's Mote of Anger stacks only show when added as their own entry." },
             { module = "Cooldown Manager", text = "Drain Soul glows when the target is at or below 25% health, and execute spells desaturate and restore reliably." },
+            { module = "Damage Meters", text = "Snake Trap snakes and other unowned guardians count toward their owner's damage when Skada's Merge Pets is on, and small per-second values are rounded." },
+            { module = "General", text = "Max Camera Distance now works in yards (15 to 50) and actually raises how far you can zoom out on 3.3.5." },
             { module = "General", text = "Large performance pass: aura scans, timers, nameplates, raid frames, action bars and the Cooldown Manager create far less garbage in combat." },
             { module = "General", text = "Raid roles assigned by the leader are now read correctly on 3.3.5, so raid frame power bars show for the right roles again." },
             { module = "General", text = "Simplified Chinese translation is complete, including the new Wrath-only modules." },
             { module = "Minimap", text = "Minimap indicators render correctly on Wrath." },
+            { module = "Minimap", text = "The Dungeon Finder and battleground queue eyes show on the minimap again." },
             { module = "Nameplates", text = "Aura icons and borders from far plates no longer draw over the health bar of a nearer plate." },
             { module = "Nameplates", text = "Threat glow is no longer confused with the mouseover highlight, and friendly name-only plates hide their border and auras." },
+            { module = "Nameplates", text = "Health bars keep your configured colors when the client recolors them, and friendly NPCs show their name instead of disappearing when Show Friendly NPC Nameplates is off." },
             { module = "Profiles", text = "The Spec Override popup no longer opens behind other windows, and the Override Role menu shows the active choice." },
             { module = "Profiles", text = "A spec with no profile assignment no longer keeps another spec's or character's profile; it returns to your last unassigned profile." },
+            { module = "Quality of Life", text = "Cancel Chaos Bane now recognizes the buff on every server." },
             { module = "Raid Frames", text = "Range fading updates reliably, and Buff Manager indicators fill in right after login instead of needing a reload." },
+            { module = "Raid Frames", text = "Real Preview now sits on top of your raid frames when they are anchored to another element, instead of the middle of the screen." },
         },
     },
     {
@@ -1317,9 +1325,41 @@ initFrame:SetScript("OnEvent", function(self)
     --  { cvarName, euiPreferred }
     ---------------------------------------------------------------------------
     local EUI_DEFAULTS = {
-        { "cameraDistanceMaxZoomFactor",                    "2.6" },
         { "ActionButtonUseKeyDown",                         "1"   },
     }
+
+    ---------------------------------------------------------------------------
+    --  Max camera distance (3.3.5a)
+    --  The client's reach is cameraDistanceMax (yards, default 15) times
+    --  cameraDistanceMaxFactor, hard-capped at 50 yards, and Blizzard's own
+    --  options clamp the factor to 2. Writing only the factor (the retail
+    --  cameraDistanceMaxZoomFactor mapping) topped out at 30 yards no matter
+    --  what was set. Work in yards: pin the factor at Blizzard's max of 2 and
+    --  scale the base so base * 2 equals the requested distance.
+    ---------------------------------------------------------------------------
+    local CAMERA_FACTOR = 2
+    local CAMERA_MIN_YARDS, CAMERA_MAX_YARDS = 15, 50
+    local function GetCameraYards()
+        local base = tonumber(C_CVar.GetCVar("cameraDistanceMax")) or 15
+        local factor = tonumber(C_CVar.GetCVar("cameraDistanceMaxFactor")) or 1
+        local yards = floor(base * factor + 0.5)
+        if yards < CAMERA_MIN_YARDS then yards = CAMERA_MIN_YARDS end
+        if yards > CAMERA_MAX_YARDS then yards = CAMERA_MAX_YARDS end
+        return yards
+    end
+    local function SetCameraYards(yards)
+        if InCombatLockdown() then return end
+        yards = math.max(CAMERA_MIN_YARDS, math.min(CAMERA_MAX_YARDS, floor(yards + 0.5)))
+        C_CVar.SetCVar("cameraDistanceMaxFactor", tostring(CAMERA_FACTOR))
+        C_CVar.SetCVar("cameraDistanceMax", tostring(yards / CAMERA_FACTOR))
+    end
+    -- EUI's preferred reach (retail's 2.6 factor, ~39 yards), applied only
+    -- while both CVars are still at the client defaults.
+    do
+        local base = tonumber(C_CVar.GetCVar("cameraDistanceMax")) or 15
+        local factor = tonumber(C_CVar.GetCVar("cameraDistanceMaxFactor")) or 1
+        if base == 15 and factor == 1 then SetCameraYards(39) end
+    end
 
     --- Walk the table once at login and apply only where safe.
     local function ApplySmartDefaults()
@@ -1913,12 +1953,9 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:DualRow(parent, y,
             { type="slider", text="Max Camera Distance",
-              min=1, max=2.6, step=0.1,
-              getValue=function() return GetCVarNum("cameraDistanceMaxZoomFactor") end,
-              setValue=function(v)
-                v = floor(v * 10 + 0.5) / 10
-                SetCVarSafe("cameraDistanceMaxZoomFactor", v)
-              end },
+              min=CAMERA_MIN_YARDS, max=CAMERA_MAX_YARDS, step=1,
+              getValue=function() return GetCameraYards() end,
+              setValue=function(v) SetCameraYards(v) end },
             { type="toggle", text="Increase Game Image Quality",
               tooltip="Enables sharpening to improve image clarity. Especially noticeable at lower render scales.",
               getValue=function() return GetCVarBool("ResampleAlwaysSharpen") end,

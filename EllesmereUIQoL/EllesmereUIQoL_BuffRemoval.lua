@@ -107,20 +107,28 @@ local AURA_RULES = {
     { setting = "autoCancelDivineIntervention", spells = { 19752, 19753 } },
     { setting = "autoCancelHandOfProtection",   spells = { 1022, 5599, 10278 } },
     { setting = "autoCancelDivineSacrifice",    spells = { 64205 }, class = "PALADIN" },
-    { setting = "autoCancelChaosBane",          spells = { 73422 }, class = "PALADIN", canCancel = CanCancelChaosBane },
+    -- Shadowmourne: 73422 is the +Strength buff, 71904 the proc that grants
+    -- it; servers differ in which one UnitBuff reports. Both are also matched
+    -- by name (matchByName) in case the client reports another ID.
+    { setting = "autoCancelChaosBane",          spells = { 73422, 71904 }, class = "PALADIN",
+      canCancel = CanCancelChaosBane, matchByName = true },
 }
 
 local enabledAuras = {}
+local enabledAuraNames = {}
 local removalFrame = EllesmereUI.SafeCreateFrame("Frame")
 
 local function RebuildEnabledAuras()
     wipe(enabledAuras)
+    wipe(enabledAuraNames)
     local playerClass = select(2, UnitClass("player"))
     for _, rule in ipairs(AURA_RULES) do
         if EllesmereUIDB and EllesmereUIDB[rule.setting] == true
             and (not rule.class or rule.class == playerClass) then
             for _, spellID in ipairs(rule.spells) do
                 enabledAuras[spellID] = rule
+                local name = rule.matchByName and GetSpellInfo(spellID)
+                if name then enabledAuraNames[name] = rule end
             end
         end
     end
@@ -130,7 +138,7 @@ local function CancelEnabledAuras()
     if next(enabledAuras) == nil or not CancellationContextAllowed() then return end
     for index = 40, 1, -1 do
         local name, _, _, _, _, _, _, _, _, _, spellID = UnitBuff("player", index)
-        local rule = spellID and enabledAuras[spellID]
+        local rule = (spellID and enabledAuras[spellID]) or (name and enabledAuraNames[name])
         if name and rule and (not rule.canCancel or rule.canCancel()) then
             CancelUnitBuff("player", index)
         end

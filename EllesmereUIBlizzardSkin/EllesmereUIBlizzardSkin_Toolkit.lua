@@ -936,6 +936,20 @@ function WSkin:HandleRetailButton(button, primary)
 	if button.SetPushedTexture then button:SetPushedTexture("") end
 	if button.SetDisabledTexture then button:SetDisabledTexture("") end
 	StripTextures(button)
+	-- 3.3.5 UIPanelButtonTemplate re-applies its Left/Middle/Right art from
+	-- OnMouseDown/OnMouseUp/OnShow/OnEnable/OnDisable (UIPanelButton_*), which
+	-- undid the SetTexture() strip above the first time the button was clicked
+	-- (e.g. Find Group turning into a stock red "Leave Queue" button). Zero
+	-- their alpha too: Blizzard only swaps the texture file, never the alpha.
+	do
+		local name = button.GetName and button:GetName()
+		for _, key in ipairs({ "Left", "Middle", "Right" }) do
+			local region = button[key] or (name and _G[name .. key])
+			if region and region.SetAlpha and region.IsObjectType and region:IsObjectType("Texture") then
+				region:SetAlpha(0)
+			end
+		end
+	end
 	self:ApplyRetailSurface(button, "button")
 	self:ApplyRetailTypography(button.GetFontString and button:GetFontString(), "button")
 	if not state.buttonHooks then
