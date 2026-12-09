@@ -67,6 +67,20 @@ local function SyncCooldownTextHolder(cooldown)
     if cooldown:IsShown() then holder:Show() else holder:Hide() end
 end
 
+-- Cheap per-tick guard: a parent SetFrameStrata on 3.3.5 collapses descendant
+-- frame levels (CDM icons switch strata for bar strata / unlock preview), and a
+-- direct SetFrameLevel on the cooldown never fires a script. Either can leave
+-- the holder level with or below the swipe model, which then draws over the
+-- countdown text. Only cooldowns with live text are checked.
+local function KeepCooldownTextAbove(cooldown)
+    local holder = cooldown._euiCooldownTextHolder
+    if not holder then return end
+    local strata = cooldown:GetFrameStrata()
+    if holder:GetFrameStrata() ~= strata then holder:SetFrameStrata(strata) end
+    local level = cooldown:GetFrameLevel() + 1
+    if holder:GetFrameLevel() ~= level then holder:SetFrameLevel(level) end
+end
+
 local function EnsureCooldownText(cooldown)
     if cooldown._euiCooldownText or not cooldown.CreateFontString then
         return cooldown._euiCooldownText
@@ -89,6 +103,10 @@ local function EnsureCooldownText(cooldown)
             local h = self._euiCooldownTextHolder
             if h then h:Hide() end
         end)
+    end
+    if hooksecurefunc then
+        if cooldown.SetFrameLevel then hooksecurefunc(cooldown, "SetFrameLevel", KeepCooldownTextAbove) end
+        if cooldown.SetFrameStrata then hooksecurefunc(cooldown, "SetFrameStrata", KeepCooldownTextAbove) end
     end
     SyncCooldownTextHolder(cooldown)
     return text
@@ -150,6 +168,7 @@ cooldownDoneDriver:SetScript("OnUpdate", function(self)
     end
 
     for cooldown in pairs(cooldownTextWatch) do
+        KeepCooldownTextAbove(cooldown)
         if not RefreshCooldownText(cooldown, now) then
             cooldownTextWatch[cooldown] = nil
         end
